@@ -33,12 +33,19 @@ export function createGatewayApp() {
   // Aggregated storefront bootstrap endpoint (settings + categories + featured products)
   app.get("/api/v1/bff/storefront", async (_req, res) => {
     try {
-      const [settingsRes, categoriesRes, featuredRes, dealsRes] = await Promise.all([
+      const responses = await Promise.all([
         fetch(`${BACKEND_URL}/api/v1/settings`),
         fetch(`${BACKEND_URL}/api/v1/categories`),
         fetch(`${BACKEND_URL}/api/v1/products?featured=true&page_size=8`),
         fetch(`${BACKEND_URL}/api/v1/products?deals=true&page_size=8`),
       ]);
+
+      const failedResponses = responses.filter((response) => !response.ok);
+      if (failedResponses.length > 0) {
+        throw new Error(`Backend returned status ${failedResponses.map((response) => response.status).join(", ")}`);
+      }
+
+      const [settingsRes, categoriesRes, featuredRes, dealsRes] = responses;
       const [settings, categories, featured, deals] = await Promise.all([
         settingsRes.json(),
         categoriesRes.json(),
@@ -47,6 +54,7 @@ export function createGatewayApp() {
       ]);
       res.json({ settings, categories: categories.categories || [], featured: featured.items || [], deals: deals.items || [] });
     } catch (err) {
+      console.error("Failed to aggregate storefront data:", err);
       res.status(502).json({ detail: "Failed to aggregate storefront data from core backend." });
     }
   });
