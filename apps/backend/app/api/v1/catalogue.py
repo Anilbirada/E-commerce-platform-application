@@ -1,0 +1,568 @@
+from decimal import Decimal
+import re
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from pydantic import BaseModel, Field
+from sqlalchemy import func, or_, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.database import get_db
+from app.core.deps import get_current_user, get_current_user_optional, record_audit_log, require_permissions
+from app.models.auth import User
+from app.models.catalogue import Brand, Category, Product, ProductImage, ProductQuestion, ProductReview, ProductVariant
+from app.models.inventory import Inventory, StockLocation, StockMovement
+
+router = APIRouter(tags=["Catalogue"])
+
+
+def _slugify(text: str) -> str:
+    s = re.sub(r"[^a-zA-Z0-9]+", "-", text.strip().lower()).strip("-")
+    return s or "item"
+
+
+# ---------- Categories ----------
+
+class CategoryCreate(BaseModel):
+    name: str
+    slug: Optional[str] = None
+    parent_id: Optional[int] = None
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+    icon_name: Optional[str] = None
+    display_order: int = 0
+    is_featured: bool = False
+    seo_title: Optional[str] = None
+    seo_description: Optional[str] = None
+
+
+@router.get("/categories")
+def list_categories(
+    include_inactive: bool = False,
+    db: Session = Depends(get_db),
+):
+    stmt = select(Category).order_by(Category.display_order, Category.name)
+    if not include_inactive:
+        stmt = stmt.where(Category.is_active == True)
+    cats = db.execute(stmt).scalars().all()
+    prod_counts = dict(
+        db.execute(
+            select(Product.category_id, func.count(Product.id))
+            .where(Product.status == "active")
+            .group_by(Product.category_id)
+        ).all()
+    )
+
+    by_id: Dict[int, Dict[str, Any]] = {}
+    roots: List[Dict[str, Any]] = []
+    for c in cats:
+        by_id[c.id] = {
+            "id": c.id,
+            "parent_id": c.parent_id,
+            "name": c.name,
+            "slug": c.slug,
+            "description": c.description,
+            "image_url": c.image_url,
+            "icon_name": c.icon_name,
+            "display_order": c.display_order,
+            "is_active": c.is_active,
+            "is_featured": c.is_featured,
+            "seo_title": c.seo_title,
+            "seo_description": c.seo_description,
+            "product_count": int(prod_counts.get(c.id, 0)),
+            "subcategories": [],
+        }
+    for c in cats:
+        node = by_id[c.id]
+        if c.parent_id and c.parent_id in by_id:
+            by_id[c.parent_id]["subcategories"].append(node)
+        else:
+            roots.append(node)
+    return {"categories": roots}
+
+
+@router.get("/categories/{slug}")
+def get_category(slug: str, db: Session = Depends(get_db)):
+    cat = db.execute(select(Category).where(Category.slug == slug)).scalar_one_or_none()
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    subcats = db.execute(select(Category).where(Category.parent_id == cat.id, Category.is_active == True)).scalars().all()
+    return {
+        "id": cat.id,
+        "name": cat.name,
+        "slug": cat.slug,
+        "description": cat.description,
+        "image_url": cat.image_url,
+        "seo_title": cat.seo_title,
+        "seo_description": cat.seo_description,
+        "subcategories": [{"id": s.id, "name": s.name, "slug": s.slug} for s in subcats],
+    }
+
+
+@router.post("/categories", status_code=status.HTTP_201_CREATED)
+def create_category(
+    payload: CategoryCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("categories:manage")),
+):
+    slug = payload.slug or _slugify(payload.name)
+    if db.execute(select(Category).where(Category.slug == slug)).scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Category slug already exists.")
+    cat = Category(
+        name=payload.name.strip(),
+        slug=slug,
+        parent_id=payload.parent_id,
+        description=payload.description,
+        image_url=payload.image_url,
+        icon_name=payload.icon_name,
+        display_order=payload.display_order,
+        is_featured=payload.is_featured,
+        seo_title=payload.seo_title,
+        seo_description=payload.seo_description,
+    )
+    db.add(cat)
+    db.flush()
+    record_audit_log(db, admin.id, "category.create", "category", str(cat.id), {"name": cat.name}, request)
+    db.commit()
+    return {"id": cat.id, "slug": cat.slug}
+
+
+# ---------- Brands ----------
+
+class BrandCreate(BaseModel):
+    name: str
+    slug: Optional[str] = None
+    logo_url: Optional[str] = None
+    description: Optional[str] = None
+
+
+@router.get("/brands")
+def list_brands(db: Session = Depends(get_db)):
+    brands = db.execute(select(Brand).where(Brand.is_active == True).order_by(Brand.name)).scalars().all()
+    return {"brands": [{"id": b.id, "name": b.name, "slug": b.slug, "logo_url": b.logo_url} for b in brands]}
+
+
+@router.post("/brands", status_code=status.HTTP_201_CREATED)
+def create_brand(
+    payload: BrandCreate,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    slug = payload.slug or _slugify(payload.name)
+    if db.execute(select(Brand).where(or_(Brand.slug == slug, Brand.name == payload.name.strip()))).scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Brand already exists.")
+    brand = Brand(name=payload.name.strip(), slug=slug, logo_url=payload.logo_url, description=payload.description)
+    db.add(brand)
+    db.commit()
+    db.refresh(brand)
+    return {"id": brand.id, "slug": brand.slug}
+
+
+# ---------- Products ----------
+
+class VariantIn(BaseModel):
+    sku: str
+    title: str = "Default"
+    colour: Optional[str] = None
+    size: Optional[str] = None
+    model_name: Optional[str] = None
+    capacity: Optional[str] = None
+    weight: Optional[str] = None
+    pack_quantity: int = 1
+    mrp: Decimal
+    selling_price: Decimal
+    wholesale_price: Optional[Decimal] = None
+    initial_stock: int = 0
+
+
+class ProductCreate(BaseModel):
+    category_id: int
+    brand_id: Optional[int] = None
+    name: str
+    slug: Optional[str] = None
+    sku: str
+    barcode: Optional[str] = None
+    short_description: Optional[str] = None
+    description: Optional[str] = None
+    product_type: str = "physical"
+    track_inventory: bool = True
+    is_customizable: bool = False
+    cost_price: Decimal = Decimal("0.00")
+    mrp: Decimal
+    selling_price: Decimal
+    wholesale_price: Optional[Decimal] = None
+    gst_rate: Decimal = Decimal("18.00")
+    hsn_code: Optional[str] = None
+    unit_of_measurement: str = "piece"
+    min_order_qty: int = 1
+    wholesale_min_qty: int = 10
+    warranty_info: Optional[str] = None
+    is_featured: bool = False
+    is_trending: bool = False
+    is_deal_of_day: bool = False
+    specifications: Dict[str, Any] = Field(default_factory=dict)
+    image_urls: List[str] = Field(default_factory=list)
+    variants: List[VariantIn] = Field(default_factory=list)
+
+
+class ProductUpdate(BaseModel):
+    name: Optional[str] = None
+    category_id: Optional[int] = None
+    brand_id: Optional[int] = None
+    short_description: Optional[str] = None
+    description: Optional[str] = None
+    mrp: Optional[Decimal] = None
+    selling_price: Optional[Decimal] = None
+    wholesale_price: Optional[Decimal] = None
+    gst_rate: Optional[Decimal] = None
+    status: Optional[str] = None
+    is_featured: Optional[bool] = None
+    is_trending: Optional[bool] = None
+    is_deal_of_day: Optional[bool] = None
+
+
+def _serialize_product(p: Product, stock_map: Dict[int, int]) -> dict:
+    total_stock = sum(stock_map.get(v.id, 0) for v in p.variants) if p.track_inventory else 9999
+    discount_pct = 0
+    if p.mrp and p.mrp > 0 and p.selling_price < p.mrp:
+        discount_pct = int(round(((p.mrp - p.selling_price) / p.mrp) * 100))
+    return {
+        "id": p.id,
+        "name": p.name,
+        "slug": p.slug,
+        "sku": p.sku,
+        "category_id": p.category_id,
+        "category_name": p.category.name if p.category else None,
+        "brand_id": p.brand_id,
+        "brand_name": p.brand.name if p.brand else None,
+        "short_description": p.short_description,
+        "description": p.description,
+        "product_type": p.product_type,
+        "track_inventory": p.track_inventory,
+        "is_customizable": p.is_customizable,
+        "mrp": float(p.mrp),
+        "online_reference_price": float(p.online_reference_price) if p.online_reference_price is not None else None,
+        "selling_price": float(p.selling_price),
+        "wholesale_price": float(p.wholesale_price) if p.wholesale_price is not None else None,
+        "discount_percentage": discount_pct,
+        "gst_rate": float(p.gst_rate),
+        "model_number": p.model_number,
+        "pack_size": p.pack_size,
+        "country_of_origin": p.country_of_origin,
+        "source_name": p.source_name,
+        "source_url": p.source_url,
+        "price_verified_at": p.price_verified_at,
+        "image_rights_status": p.image_rights_status,
+        "verification_status": p.verification_status,
+        "publication_status": p.publication_status,
+        "unit_of_measurement": p.unit_of_measurement,
+        "min_order_qty": p.min_order_qty,
+        "wholesale_min_qty": p.wholesale_min_qty,
+        "warranty_info": p.warranty_info,
+        "status": p.status,
+        "is_featured": p.is_featured,
+        "is_trending": p.is_trending,
+        "is_deal_of_day": p.is_deal_of_day,
+        "rating_avg": float(p.rating_avg),
+        "rating_count": p.rating_count,
+        "in_stock": total_stock > 0 or not p.track_inventory,
+        "available_stock": total_stock,
+        "specifications": p.specifications,
+        "images": [
+            {"id": img.id, "url": img.image_url, "alt_text": img.alt_text, "is_primary": img.is_primary}
+            for img in p.images
+        ],
+        "variants": [
+            {
+                "id": v.id,
+                "sku": v.sku,
+                "title": v.title,
+                "colour": v.colour,
+                "size": v.size,
+                "model_name": v.model_name,
+                "capacity": v.capacity,
+                "weight": v.weight,
+                "pack_quantity": v.pack_quantity,
+                "mrp": float(v.mrp),
+                "selling_price": float(v.selling_price),
+                "wholesale_price": float(v.wholesale_price) if v.wholesale_price is not None else None,
+                "available_stock": stock_map.get(v.id, 0) if p.track_inventory else 9999,
+            }
+            for v in p.variants
+            if v.is_active
+        ],
+    }
+
+
+def _get_stock_map(db: Session, variant_ids: List[int]) -> Dict[int, int]:
+    if not variant_ids:
+        return {}
+    rows = db.execute(
+        select(Inventory.variant_id, func.sum(Inventory.quantity_on_hand - Inventory.quantity_reserved))
+        .where(Inventory.variant_id.in_(variant_ids))
+        .group_by(Inventory.variant_id)
+    ).all()
+    return {vid: max(0, int(avail or 0)) for vid, avail in rows}
+
+
+@router.get("/products")
+def list_products(
+    q: Optional[str] = None,
+    category_slug: Optional[str] = None,
+    category_id: Optional[int] = None,
+    brand_id: Optional[int] = None,
+    min_price: Optional[Decimal] = None,
+    max_price: Optional[Decimal] = None,
+    featured: Optional[bool] = None,
+    trending: Optional[bool] = None,
+    deals: Optional[bool] = None,
+    sort: str = "relevance",
+    page: int = Query(1, ge=1),
+    page_size: int = Query(20, ge=1, le=100),
+    db: Session = Depends(get_db),
+):
+    stmt = (
+        select(Product)
+        .options(selectinload(Product.category), selectinload(Product.brand), selectinload(Product.images), selectinload(Product.variants))
+        .where(Product.status == "active")
+    )
+
+    if q:
+        term = f"%{q.strip()}%"
+        stmt = stmt.where(or_(Product.name.ilike(term), Product.sku.ilike(term), Product.short_description.ilike(term)))
+
+    if category_slug:
+        cat = db.execute(select(Category).where(Category.slug == category_slug)).scalar_one_or_none()
+        if cat:
+            sub_ids = list(db.execute(select(Category.id).where(Category.parent_id == cat.id)).scalars().all())
+            stmt = stmt.where(Product.category_id.in_([cat.id] + sub_ids))
+        else:
+            return {"items": [], "total": 0, "page": page, "page_size": page_size}
+    elif category_id:
+        sub_ids = list(db.execute(select(Category.id).where(Category.parent_id == category_id)).scalars().all())
+        stmt = stmt.where(Product.category_id.in_([category_id] + sub_ids))
+
+    if brand_id:
+        stmt = stmt.where(Product.brand_id == brand_id)
+    if min_price is not None:
+        stmt = stmt.where(Product.selling_price >= min_price)
+    if max_price is not None:
+        stmt = stmt.where(Product.selling_price <= max_price)
+    if featured is not None:
+        stmt = stmt.where(Product.is_featured == featured)
+    if trending is not None:
+        stmt = stmt.where(Product.is_trending == trending)
+    if deals is not None:
+        stmt = stmt.where(Product.is_deal_of_day == deals)
+
+    if sort == "price_asc":
+        stmt = stmt.order_by(Product.selling_price.asc())
+    elif sort == "price_desc":
+        stmt = stmt.order_by(Product.selling_price.desc())
+    elif sort == "newest":
+        stmt = stmt.order_by(Product.created_at.desc())
+    elif sort == "rating":
+        stmt = stmt.order_by(Product.rating_avg.desc())
+    else:
+        stmt = stmt.order_by(Product.image_rights_status.desc(), Product.is_featured.desc(), Product.id.desc())
+
+    all_matching = db.execute(stmt).scalars().all()
+    total = len(all_matching)
+    start = (page - 1) * page_size
+    items = all_matching[start : start + page_size]
+
+    v_ids = [v.id for p in items for v in p.variants]
+    stock_map = _get_stock_map(db, v_ids)
+    return {
+        "items": [_serialize_product(p, stock_map) for p in items],
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+    }
+
+
+@router.get("/products/{slug_or_id}")
+def get_product_detail(slug_or_id: str, db: Session = Depends(get_db)):
+    stmt = select(Product).options(
+        selectinload(Product.category),
+        selectinload(Product.brand),
+        selectinload(Product.images),
+        selectinload(Product.variants),
+    )
+    if slug_or_id.isdigit():
+        stmt = stmt.where(Product.id == int(slug_or_id))
+    else:
+        stmt = stmt.where(Product.slug == slug_or_id)
+    product = db.execute(stmt).scalar_one_or_none()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+
+    stock_map = _get_stock_map(db, [v.id for v in product.variants])
+    reviews = db.execute(
+        select(ProductReview).where(ProductReview.product_id == product.id, ProductReview.is_approved == True).order_by(ProductReview.id.desc())
+    ).scalars().all()
+    questions = db.execute(
+        select(ProductQuestion).where(ProductQuestion.product_id == product.id).order_by(ProductQuestion.id.desc())
+    ).scalars().all()
+
+    data = _serialize_product(product, stock_map)
+    data["reviews"] = [
+        {"id": r.id, "rating": r.rating, "title": r.title, "comment": r.comment, "created_at": r.created_at}
+        for r in reviews
+    ]
+    data["questions"] = [
+        {"id": q.id, "question": q.question, "answer": q.answer, "created_at": q.created_at}
+        for q in questions
+    ]
+    return data
+
+
+@router.post("/products", status_code=status.HTTP_201_CREATED)
+def create_product(
+    payload: ProductCreate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    if not db.get(Category, payload.category_id):
+        raise HTTPException(status_code=404, detail="Category not found.")
+    slug = payload.slug or f"{_slugify(payload.name)}-{payload.sku.lower()}"
+    if db.execute(select(Product).where(or_(Product.sku == payload.sku, Product.slug == slug))).scalar_one_or_none():
+        raise HTTPException(status_code=409, detail="Product with this SKU or slug already exists.")
+
+    product = Product(
+        category_id=payload.category_id,
+        brand_id=payload.brand_id,
+        name=payload.name.strip(),
+        slug=slug,
+        sku=payload.sku.strip(),
+        barcode=payload.barcode,
+        short_description=payload.short_description,
+        description=payload.description,
+        product_type=payload.product_type,
+        track_inventory=payload.track_inventory,
+        is_customizable=payload.is_customizable,
+        cost_price=payload.cost_price,
+        mrp=payload.mrp,
+        selling_price=payload.selling_price,
+        wholesale_price=payload.wholesale_price,
+        gst_rate=payload.gst_rate,
+        hsn_code=payload.hsn_code,
+        unit_of_measurement=payload.unit_of_measurement,
+        min_order_qty=payload.min_order_qty,
+        wholesale_min_qty=payload.wholesale_min_qty,
+        warranty_info=payload.warranty_info,
+        is_featured=payload.is_featured,
+        is_trending=payload.is_trending,
+        is_deal_of_day=payload.is_deal_of_day,
+        specifications=payload.specifications,
+    )
+    db.add(product)
+    db.flush()
+
+    for idx, url in enumerate(payload.image_urls):
+        db.add(ProductImage(product_id=product.id, image_url=url, display_order=idx, is_primary=(idx == 0)))
+
+    primary_loc = db.execute(select(StockLocation).where(StockLocation.is_primary == True)).scalar_one_or_none()
+    if not primary_loc:
+        primary_loc = StockLocation(name="Main Store", code="MAIN-STORE", is_primary=True)
+        db.add(primary_loc)
+        db.flush()
+
+    variants_in = payload.variants or [
+        VariantIn(sku=payload.sku, title="Standard", mrp=payload.mrp, selling_price=payload.selling_price, wholesale_price=payload.wholesale_price, initial_stock=0)
+    ]
+    for v_in in variants_in:
+        var = ProductVariant(
+            product_id=product.id,
+            sku=v_in.sku,
+            title=v_in.title,
+            colour=v_in.colour,
+            size=v_in.size,
+            model_name=v_in.model_name,
+            capacity=v_in.capacity,
+            weight=v_in.weight,
+            pack_quantity=v_in.pack_quantity,
+            mrp=v_in.mrp,
+            selling_price=v_in.selling_price,
+            wholesale_price=v_in.wholesale_price,
+        )
+        db.add(var)
+        db.flush()
+        inv = Inventory(
+            location_id=primary_loc.id,
+            product_id=product.id,
+            variant_id=var.id,
+            quantity_on_hand=max(0, v_in.initial_stock),
+            quantity_reserved=0,
+        )
+        db.add(inv)
+        db.flush()
+        if v_in.initial_stock > 0:
+            db.add(StockMovement(
+                inventory_id=inv.id,
+                movement_type="purchase_in",
+                quantity_delta=v_in.initial_stock,
+                balance_after=v_in.initial_stock,
+                reference_type="product_create",
+                reference_id=str(product.id),
+                note="Initial stock",
+                actor_user_id=admin.id,
+            ))
+
+    record_audit_log(db, admin.id, "product.create", "product", str(product.id), {"sku": product.sku}, request)
+    db.commit()
+    return {"id": product.id, "slug": product.slug, "sku": product.sku}
+
+
+@router.patch("/products/{product_id}")
+def update_product(
+    product_id: int,
+    payload: ProductUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    product = db.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(product, k, v)
+    record_audit_log(db, admin.id, "product.update", "product", str(product.id), updates, request)
+    db.commit()
+    return {"message": "Product updated"}
+
+
+class ReviewCreate(BaseModel):
+    rating: int = Field(ge=1, le=5)
+    title: Optional[str] = None
+    comment: Optional[str] = None
+
+
+@router.post("/products/{product_id}/reviews", status_code=status.HTTP_201_CREATED)
+def add_review(
+    product_id: int,
+    payload: ReviewCreate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    product = db.get(Product, product_id)
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    rev = ProductReview(
+        product_id=product_id,
+        user_id=user.id,
+        rating=payload.rating,
+        title=payload.title,
+        comment=payload.comment,
+    )
+    db.add(rev)
+    db.flush()
+    avg_rating, cnt = db.execute(
+        select(func.avg(ProductReview.rating), func.count(ProductReview.id)).where(ProductReview.product_id == product_id)
+    ).one()
+    product.rating_avg = Decimal(str(round(float(avg_rating or 0), 2)))
+    product.rating_count = int(cnt or 0)
+    db.commit()
+    return {"id": rev.id, "message": "Review submitted"}

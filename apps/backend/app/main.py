@@ -1,0 +1,116 @@
+from contextlib import asynccontextmanager
+from pathlib import Path
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+from sqlalchemy import inspect, text
+
+from app.core.config import get_settings
+from app.core.database import Base, SessionLocal, engine
+from app.core.seed import seed_initial_data
+import app.models  # noqa: F401
+from app.api.v1 import (
+    admin_ai,
+    auth,
+    b2b_delivery,
+    cart_checkout,
+    catalogue,
+    catalogue_manager,
+    customers,
+    customization,
+    health,
+    inventory,
+    orders_payments,
+    printing,
+    settings as settings_router,
+)
+
+settings = get_settings()
+
+
+def _ensure_catalogue_columns() -> None:
+    """Safely add new catalogue provenance/import columns to existing tables without data loss."""
+    inspector = inspect(engine)
+    if "products" in inspector.get_table_names():
+        existing_cols = {c["name"] for c in inspector.get_columns("products")}
+        alter_stmts = {
+            "online_reference_price": "ALTER TABLE products ADD COLUMN online_reference_price NUMERIC(12, 2)",
+            "model_number": "ALTER TABLE products ADD COLUMN model_number VARCHAR(120)",
+            "pack_size": "ALTER TABLE products ADD COLUMN pack_size VARCHAR(100)",
+            "country_of_origin": "ALTER TABLE products ADD COLUMN country_of_origin VARCHAR(100)",
+            "source_url": "ALTER TABLE products ADD COLUMN source_url VARCHAR(600)",
+            "source_name": "ALTER TABLE products ADD COLUMN source_name VARCHAR(200)",
+            "price_verified_at": "ALTER TABLE products ADD COLUMN price_verified_at TIMESTAMP",
+            "image_rights_status": "ALTER TABLE products ADD COLUMN image_rights_status VARCHAR(64) DEFAULT 'awaiting_permission' NOT NULL",
+            "verification_status": "ALTER TABLE products ADD COLUMN verification_status VARCHAR(32) DEFAULT 'pending_review' NOT NULL",
+            "publication_status": "ALTER TABLE products ADD COLUMN publication_status VARCHAR(32) DEFAULT 'draft' NOT NULL",
+            "import_batch_id": "ALTER TABLE products ADD COLUMN import_batch_id INTEGER",
+        }
+        with engine.begin() as conn:
+            for col, sql in alter_stmts.items():
+                if col not in existing_cols:
+                    conn.execute(text(sql))
+
+    if "product_images" in inspector.get_table_names():
+        existing_img_cols = {c["name"] for c in inspector.get_columns("product_images")}
+        img_alters = {
+            "source_website": "ALTER TABLE product_images ADD COLUMN source_website VARCHAR(255)",
+            "source_page": "ALTER TABLE product_images ADD COLUMN source_page VARCHAR(600)",
+            "usage_permission_status": "ALTER TABLE product_images ADD COLUMN usage_permission_status VARCHAR(64) DEFAULT 'reference_only_awaiting_permission' NOT NULL",
+            "image_type": "ALTER TABLE product_images ADD COLUMN image_type VARCHAR(32) DEFAULT 'primary' NOT NULL",
+            "uploaded_at": "ALTER TABLE product_images ADD COLUMN uploaded_at TIMESTAMP",
+        }
+        with engine.begin() as conn:
+            for col, sql in img_alters.items():
+                if col not in existing_img_cols:
+                    conn.execute(text(sql))
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    Base.metadata.create_all(bind=engine)
+    _ensure_catalogue_columns()
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+    finally:
+        db.close()
+    yield
+
+
+app = FastAPI(
+    title=settings.APP_NAME,
+    version="1.0.0",
+    description="RSR Technologies — Enterprise E-Commerce & Digital Retail Management Platform API",
+    openapi_url=f"{settings.API_V1_PREFIX}/openapi.json",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=settings.cors_origin_list,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+prefix = settings.API_V1_PREFIX
+app.include_router(health.router, prefix=prefix)
+app.include_router(settings_router.router, prefix=prefix)
+app.include_router(auth.router, prefix=prefix)
+app.include_router(customers.router, prefix=prefix)
+app.include_router(catalogue.router, prefix=prefix)
+app.include_router(catalogue_manager.router, prefix=prefix)
+app.include_router(inventory.router, prefix=prefix)
+app.include_router(cart_checkout.router, prefix=prefix)
+app.include_router(orders_payments.router, prefix=prefix)
+app.include_router(printing.router, prefix=prefix)
+app.include_router(customization.router, prefix=prefix)
+app.include_router(b2b_delivery.router, prefix=prefix)
+app.include_router(admin_ai.router, prefix=prefix)
+
+public_media_dir = Path(settings.LOCAL_STORAGE_PATH).resolve() / "public"
+public_media_dir.mkdir(parents=True, exist_ok=True)
+app.mount("/media/public", StaticFiles(directory=str(public_media_dir)), name="public_media")
