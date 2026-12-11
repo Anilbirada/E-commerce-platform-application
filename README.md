@@ -1,4 +1,4 @@
-# RSR Technologies — Enterprise E-Commerce Platform
+# Adhya Fancy Store — Enterprise E-Commerce Platform
 
 A complete, production-ready digital retail management platform built for physical retail digitization with B2C, B2B, Online Xerox & Printing, Customized Gift Design Studio, Admin & Inventory Management, and Mobile App support.
 
