@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "RSR Retail Store",
+    "slug": "rsr-retail-store",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "rsrstore",
+    "userInterfaceStyle": "light",
+    "platforms": ["ios", "android"]
+  }
+}

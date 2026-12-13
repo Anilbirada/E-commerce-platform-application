@@ -1,0 +1,77 @@
+from datetime import datetime
+from decimal import Decimal
+from typing import Optional
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+from app.core.database import Base
+from app.models.base import TimestampMixin, utcnow
+
+
+class ShippingZone(Base, TimestampMixin):
+    __tablename__ = "shipping_zones"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    base_charge: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("40.00"), nullable=False)
+    free_shipping_above: Mapped[Optional[Decimal]] = mapped_column(Numeric(10, 2), default=Decimal("499.00"), nullable=True)
+    estimated_days_min: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    estimated_days_max: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class DeliveryArea(Base, TimestampMixin):
+    __tablename__ = "delivery_areas"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    zone_id: Mapped[int] = mapped_column(ForeignKey("shipping_zones.id", ondelete="CASCADE"), nullable=False, index=True)
+    pin_code: Mapped[str] = mapped_column(String(12), unique=True, index=True, nullable=False)
+    area_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    cod_available: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    express_available: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    is_serviceable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class Shipment(Base, TimestampMixin):
+    __tablename__ = "shipments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), unique=True, nullable=False)
+    tracking_number: Mapped[Optional[str]] = mapped_column(String(100), unique=True, index=True, nullable=True)
+    carrier_name: Mapped[str] = mapped_column(String(100), default="Local Store Delivery", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)  # pending, packed, shipped, out_for_delivery, delivered, failed
+    estimated_delivery_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    delivered_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DeliveryAssignment(Base, TimestampMixin):
+    __tablename__ = "delivery_assignments"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    shipment_id: Mapped[int] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), nullable=False, index=True)
+    delivery_staff_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), default="assigned", nullable=False)  # assigned, picked_up, delivered, failed
+    proof_of_delivery_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    delivery_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+
+
+class DeliveryEvent(Base):
+    __tablename__ = "delivery_events"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    shipment_id: Mapped[int] = mapped_column(ForeignKey("shipments.id", ondelete="CASCADE"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    location: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    description: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+
+class PickupRecord(Base, TimestampMixin):
+    __tablename__ = "pickup_records"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), unique=True, nullable=False)
+    pickup_code: Mapped[str] = mapped_column(String(16), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="awaiting_packing", nullable=False)  # awaiting_packing, ready_for_pickup, picked_up
+    verified_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    picked_up_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)

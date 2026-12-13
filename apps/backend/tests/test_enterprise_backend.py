@@ -1,0 +1,405 @@
+import hashlib
+import hmac
+import io
+import os
+import secrets
+import pytest
+from fastapi.testclient import TestClient
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_enterprise.db"
+os.environ["OTP_TEST_MODE"] = "true"
+os.environ["PAYMENT_TEST_MODE"] = "true"
+os.environ["LOCAL_STORAGE_PATH"] = "./test_storage"
+
+from app.core.database import Base, SessionLocal, engine
+from app.core.seed import seed_initial_data
+from app.core.security import hash_password
+from app.main import app
+from app.models.auth import Role, User, UserRole
+from app.models.inventory import Inventory
+
+
+@pytest.fixture(scope="module")
+def client():
+    if os.path.exists("./test_enterprise.db"):
+        os.remove("./test_enterprise.db")
+    Base.metadata.create_all(bind=engine)
+    db = SessionLocal()
+    try:
+        seed_initial_data(db)
+        # Create a super_admin and a printing_operator for RBAC tests
+        admin = User(
+            full_name="Test Super Admin",
+            email="admin@rsrtest.local",
+            password_hash=hash_password("AdminPass123!"),
+            is_active=True,
+            is_staff=True,
+        )
+        printer = User(
+            full_name="Test Print Operator",
+            email="printer@rsrtest.local",
+            password_hash=hash_password("PrintPass123!"),
+            is_active=True,
+            is_staff=True,
+        )
+        db.add_all([admin, printer])
+        db.flush()
+        sa_role = db.query(Role).filter_by(name="super_admin").one()
+        pr_role = db.query(Role).filter_by(name="printing_operator").one()
+        db.add_all([
+            UserRole(user_id=admin.id, role_id=sa_role.id),
+            UserRole(user_id=printer.id, role_id=pr_role.id),
+        ])
+        db.commit()
+    finally:
+        db.close()
+
+    with TestClient(app) as c:
+        yield c
+
+
+def _login(client: TestClient, identifier: str, password: str) -> str:
+    res = client.post("/api/v1/auth/login", json={"identifier": identifier, "password": password})
+    assert res.status_code == 200, res.text
+    return res.json()["access_token"]
+
+
+def test_health_and_sixteen_categories(client: TestClient):
+    r = client.get("/api/v1/health")
+    assert r.status_code == 200
+    assert r.json()["status"] == "ok"
+
+    cats = client.get("/api/v1/categories")
+    assert cats.status_code == 200
+    assert len(cats.json()["categories"]) == 16
+
+
+def test_unauthenticated_cannot_access_admin(client: TestClient):
+    r = client.get("/api/v1/admin/dashboard")
+    assert r.status_code == 401
+
+
+def test_customer_address_create_update_default_and_delete(client: TestClient):
+    registration = client.post(
+        "/api/v1/auth/register",
+        json={"full_name": "Address Customer", "email": "address_customer@example.com", "password": "Password123!"},
+    )
+    assert registration.status_code == 201, registration.text
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+    address_data = {
+        "label": "Home",
+        "recipient_name": "Address Customer",
+        "phone": "9876543210",
+        "line1": "10 Main Street",
+        "city": "Bengaluru",
+        "state": "Karnataka",
+        "pin_code": "560001",
+        "is_default": True,
+    }
+
+    first = client.post("/api/v1/customers/addresses", headers=headers, json=address_data)
+    second = client.post("/api/v1/customers/addresses", headers=headers, json={**address_data, "line1": "20 Park Road"})
+    assert first.status_code == 201, first.text
+    assert second.status_code == 201, second.text
+
+    first_id = first.json()["id"]
+    second_id = second.json()["id"]
+    addresses = client.get("/api/v1/customers/addresses", headers=headers).json()
+    assert [address["id"] for address in addresses if address["is_default"]] == [second_id]
+
+    updated = client.patch(
+        f"/api/v1/customers/addresses/{first_id}",
+        headers=headers,
+        json={"line1": "11 Main Street", "is_default": True},
+    )
+    assert updated.status_code == 200, updated.text
+    addresses = client.get("/api/v1/customers/addresses", headers=headers).json()
+    assert [address["id"] for address in addresses if address["is_default"]] == [first_id]
+    assert next(address for address in addresses if address["id"] == first_id)["line1"] == "11 Main Street"
+
+    removed = client.delete(f"/api/v1/customers/addresses/{second_id}", headers=headers)
+    assert removed.status_code == 200, removed.text
+    assert [address["id"] for address in client.get("/api/v1/customers/addresses", headers=headers).json()] == [first_id]
+
+
+def test_rbac_enforcement(client: TestClient):
+    printer_token = _login(client, "printer@rsrtest.local", "PrintPass123!")
+    r = client.get("/api/v1/admin/orders", headers={"Authorization": f"Bearer {printer_token}"})
+    assert r.status_code == 403
+
+    r_print = client.get("/api/v1/printing/staff/orders", headers={"Authorization": f"Bearer {printer_token}"})
+    assert r_print.status_code == 200
+
+
+def test_full_commerce_security_and_concurrency(client: TestClient):
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+
+    # Admin creates product with initial stock of 3
+    cats = client.get("/api/v1/categories").json()["categories"]
+    cat_id = cats[0]["id"]
+    p_res = client.post(
+        "/api/v1/products",
+        headers={"Authorization": f"Bearer {admin_token}"},
+        json={
+            "category_id": cat_id,
+            "name": "Bridal Gold-Plated Bangles Set",
+            "sku": "BNG-001",
+            "mrp": 999.00,
+            "selling_price": 799.00,
+            "wholesale_price": 650.00,
+            "gst_rate": 3.00,
+            "variants": [
+                {"sku": "BNG-001-24", "title": "Size 2.4", "size": "2.4", "mrp": 999.00, "selling_price": 799.00, "initial_stock": 3}
+            ],
+        },
+    )
+    assert p_res.status_code == 201, p_res.text
+    prod_id = p_res.json()["id"]
+
+    # Register Customer A and Customer B
+    ca = client.post("/api/v1/auth/register", json={"full_name": "Customer A", "email": "cust_a@example.com", "password": "Password123!"})
+    assert ca.status_code == 201, ca.text
+    token_a = ca.json()["access_token"]
+
+    cb = client.post("/api/v1/auth/register", json={"full_name": "Customer B", "email": "cust_b@example.com", "password": "Password123!"})
+    assert cb.status_code == 201, cb.text
+    token_b = cb.json()["access_token"]
+
+    # Customer A adds 2 units to cart and checks out
+    client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_a}"}, json={"product_id": prod_id, "quantity": 2})
+    idem_key = f"chk-{secrets.token_hex(8)}"
+    chk_a = client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"idempotency_key": idem_key, "fulfilment_type": "store_pickup", "payment_method": "razorpay"},
+    )
+    assert chk_a.status_code == 201, chk_a.text
+    order_id = chk_a.json()["order_id"]
+
+    # Idempotent replay returns same order
+    chk_replay = client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"idempotency_key": idem_key, "fulfilment_type": "store_pickup", "payment_method": "razorpay"},
+    )
+    assert chk_replay.status_code == 201
+    assert chk_replay.json()["order_id"] == order_id
+    assert chk_replay.json().get("idempotent_replay") is True
+
+    # Customer B CANNOT access Customer A's order
+    forbidden_res = client.get(f"/api/v1/orders/{order_id}", headers={"Authorization": f"Bearer {token_b}"})
+    assert forbidden_res.status_code == 403
+
+    # Customer B can order 2 units even though only 1 remains.
+    client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_b}"}, json={"product_id": prod_id, "quantity": 2})
+    oversell_res = client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {token_b}"},
+        json={"idempotency_key": f"chk-{secrets.token_hex(8)}", "fulfilment_type": "store_pickup", "payment_method": "cod"},
+    )
+    assert oversell_res.status_code == 201, oversell_res.text
+    with SessionLocal() as db:
+        inv = db.query(Inventory).filter_by(product_id=prod_id).one()
+        assert inv.quantity_on_hand == 3
+        assert inv.quantity_reserved == 4
+        assert inv.quantity_available == 0
+
+    # Payment creation & signature verification + idempotent webhook
+    pg_res = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": order_id, "provider": "razorpay"})
+    assert pg_res.status_code == 200
+    pg_order_id = pg_res.json()["provider_order_id"]
+    pg_pay_id = "pay_test_12345"
+    sig = hmac.new(b"test_mode_secret", f"{pg_order_id}|{pg_pay_id}".encode("utf-8"), hashlib.sha256).hexdigest()
+
+    ver_res = client.post(
+        "/api/v1/payments/verify",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"order_id": order_id, "provider_order_id": pg_order_id, "provider_payment_id": pg_pay_id, "provider_signature": sig},
+    )
+    assert ver_res.status_code == 200
+    assert ver_res.json()["verified"] is True
+
+    # Duplicate webhook must be idempotent
+    wh_payload = {"event_id": "evt_unique_001", "event": "payment.captured", "provider_order_id": pg_order_id, "provider_payment_id": pg_pay_id}
+    w1 = client.post("/api/v1/payments/webhook/razorpay", json=wh_payload)
+    w2 = client.post("/api/v1/payments/webhook/razorpay", json=wh_payload)
+    assert w1.status_code == 200 and w1.json()["status"] == "processed"
+    assert w2.status_code == 200 and w2.json()["status"] == "already_processed"
+
+
+def test_checkout_without_inventory_record_and_partial_restock(client: TestClient):
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+    cat_id = client.get("/api/v1/categories").json()["categories"][0]["id"]
+    product = client.post(
+        "/api/v1/products",
+        headers=headers,
+        json={
+            "category_id": cat_id,
+            "name": "Backorder Test Product",
+            "sku": "BACKORDER-TEST",
+            "mrp": 100,
+            "selling_price": 100,
+        },
+    )
+    assert product.status_code == 201, product.text
+    product_id = product.json()["id"]
+    with SessionLocal() as db:
+        inv = db.query(Inventory).filter_by(product_id=product_id).one()
+        db.delete(inv)
+        db.commit()
+
+    guest_headers = {"X-Guest-Token": f"backorder-{secrets.token_hex(8)}"}
+    add = client.post("/api/v1/cart/items", headers=guest_headers, json={"product_id": product_id, "quantity": 3})
+    assert add.status_code == 200, add.text
+    payload = {
+        "idempotency_key": f"chk-{secrets.token_hex(8)}",
+        "fulfilment_type": "store_pickup",
+        "guest_email": "backorder@example.com",
+    }
+    checkout = client.post("/api/v1/checkout", headers=guest_headers, json=payload)
+    assert checkout.status_code == 201, checkout.text
+    replay = client.post("/api/v1/checkout", headers=guest_headers, json=payload)
+    assert replay.status_code == 201
+    assert replay.json()["order_id"] == checkout.json()["order_id"]
+    with SessionLocal() as db:
+        inv = db.query(Inventory).filter_by(product_id=product_id).one()
+        assert (inv.quantity_on_hand, inv.quantity_reserved, inv.quantity_available) == (0, 3, 0)
+        inventory_id = inv.id
+
+    restock = client.post(
+        "/api/v1/inventory/adjust",
+        headers=headers,
+        json={"inventory_id": inventory_id, "quantity_delta": 1, "movement_type": "adjustment", "note": "Partial restock"},
+    )
+    assert restock.status_code == 200, restock.text
+    assert restock.json()["quantity_on_hand"] == 1
+    assert restock.json()["quantity_available"] == 0
+
+
+def test_printing_customization_b2b_and_ai(client: TestClient):
+    token_a = _login(client, "cust_a@example.com", "Password123!")
+    token_b = _login(client, "cust_b@example.com", "Password123!")
+
+    # Printing quote & upload
+    q = client.post("/api/v1/printing/quote", json={"color_mode": "bw", "paper_size": "A4", "sided": "single", "page_count": 10, "copies": 2})
+    assert q.status_code == 200
+    assert q.json()["requires_manual_quote"] is False
+    assert q.json()["quoted_amount"] == 40.0
+
+    up = client.post(
+        "/api/v1/printing/orders",
+        headers={"Authorization": f"Bearer {token_a}"},
+        data={"color_mode": "bw", "paper_size": "A4", "sided": "single", "copies": "1", "page_count": "5"},
+        files={"file": ("notes.pdf", io.BytesIO(b"%PDF-1.4 test"), "application/pdf")},
+    )
+    assert up.status_code == 201, up.text
+
+    # Customer B cannot download Customer A's print file
+    my_prints = client.get("/api/v1/printing/orders", headers={"Authorization": f"Bearer {token_a}"}).json()["orders"]
+    file_id = my_prints[0]["files"][0]["id"]
+    dl_b = client.get(f"/api/v1/printing/files/{file_id}/download", headers={"Authorization": f"Bearer {token_b}"})
+    assert dl_b.status_code == 403
+
+    # Customization project
+    tmpls = client.get("/api/v1/customization/templates").json()["templates"]
+    cst = client.post(
+        "/api/v1/customization/projects",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"template_id": tmpls[0]["id"], "selected_color": "#FFFFFF", "selected_size": "M", "quantity": 2, "design_state": {"texts": ["RSR"]}},
+    )
+    assert cst.status_code == 201
+
+    # B2B bulk quotation request
+    rfq = client.post(
+        "/api/v1/b2b/quotations/request",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"organization_name": "Sunrise Public School", "contact_name": "Principal", "contact_phone": "9999999999", "items_requested": [{"item": "Notebooks", "qty": 500}]},
+    )
+    assert rfq.status_code == 201
+
+    # AI Assistant grounded search
+    ai = client.post("/api/v1/ai/assistant", json={"message": "Show me Bridal Bangles"})
+    assert ai.status_code == 200
+    assert ai.json()["grounded"] is True
+    assert len(ai.json()["recommendations"]) >= 1
+
+
+def test_real_catalogue_import_and_manager_pipeline(client: TestClient):
+    from app.core.real_catalogue_seed import import_real_catalogue
+    db = SessionLocal()
+    try:
+        res = import_real_catalogue(db)
+        assert res["total_dataset"] == 160
+        assert res["imported"] == 160
+    finally:
+        db.close()
+
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+    headers = {"Authorization": f"Bearer {admin_token}"}
+
+    # Preview & commit a JSON batch
+    preview = client.post(
+        "/api/v1/catalogue-manager/import/preview",
+        headers=headers,
+        json={
+            "source_format": "json",
+            "items": [
+                {
+                    "product_name": "Test Verified Notebook",
+                    "brand_name": "Classmate",
+                    "category_slug": "paper-books-office-supplies",
+                    "sku": "TEST-NB-999",
+                    "mrp": 100.0,
+                    "online_reference_price": 90.0,
+                    "shop_selling_price": 95.0,
+                    "source_name": "statmo.in",
+                }
+            ],
+        },
+    )
+    assert preview.status_code == 200
+    assert preview.json()["valid_count"] == 1
+
+    commit = client.post(
+        "/api/v1/catalogue-manager/import/commit",
+        headers=headers,
+        json={
+            "source_format": "json",
+            "items": [
+                {
+                    "product_name": "Test Verified Notebook",
+                    "brand_name": "Classmate",
+                    "category_slug": "paper-books-office-supplies",
+                    "sku": "TEST-NB-999",
+                    "mrp": 100.0,
+                    "online_reference_price": 90.0,
+                    "shop_selling_price": 95.0,
+                    "source_name": "statmo.in",
+                }
+            ],
+        },
+    )
+    assert commit.status_code == 201
+    batch_id = commit.json()["batch_id"]
+
+    # Price check must NOT overwrite shop's approved selling_price (95.0)
+    prods = client.get("/api/v1/catalogue-manager/products", headers=headers).json()["items"]
+    nb = next(p for p in prods if p["sku"] == "TEST-NB-999")
+    pc = client.post(
+        f"/api/v1/catalogue-manager/products/{nb['id']}/price-check",
+        headers=headers,
+        json={"new_online_reference_price": 85.0, "source_name": "bigbasket.com"},
+    )
+    assert pc.status_code == 200
+    assert pc.json()["update_status"] == "pending_approval"
+
+    prods_after = client.get("/api/v1/catalogue-manager/products", headers=headers).json()["items"]
+    nb_after = next(p for p in prods_after if p["sku"] == "TEST-NB-999")
+    assert nb_after["shop_selling_price"] == 95.0
+    assert nb_after["online_reference_price"] == 85.0
+
+    # Rollback batch
+    rb = client.post(f"/api/v1/catalogue-manager/import/{batch_id}/rollback", headers=headers)
+    assert rb.status_code == 200
+    assert rb.json()["status"] == "rolled_back"

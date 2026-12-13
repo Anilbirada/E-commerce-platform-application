@@ -1,0 +1,21 @@
+{
+  "name": "rsr-enterprise-ecommerce",
+  "version": "1.0.0",
+  "private": true,
+  "description": "RSR Technologies — Enterprise E-Commerce & Digital Retail Management Platform",
+  "workspaces": [
+    "apps/web",
+    "apps/api-gateway",
+    "apps/mobile",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev:gateway": "npm --workspace=apps/api-gateway run dev",
+    "dev:web": "npm --workspace=apps/web run dev",
+    "build:packages": "npm --workspace=packages/design-tokens run build && npm --workspace=packages/shared-types run build && npm --workspace=packages/api-client run build",
+    "build:gateway": "npm --workspace=apps/api-gateway run build",
+    "build:web": "npm --workspace=apps/web run build",
+    "test:gateway": "npm --workspace=apps/api-gateway test",
+    "test:web": "npm --workspace=apps/web test"
+  }
+}

@@ -1,0 +1,37 @@
+# Dependencies
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+
+# Build outputs
+.next/
+dist/
+build/
+out/
+.expo/
+*.tsbuildinfo
+
+# Environment & secrets
+.env*
+!.env.example
+ADMIN_CREDENTIALS.md
+*.pem
+*.key
+
+# Local storage & DB
+*.db
+*.sqlite3
+uploads/
+storage/
+test_storage/
+
+# Logs & OS
+*.log
+.DS_Store
+Thumbs.db
+.pytest_cache/
+.coverage
+htmlcov/

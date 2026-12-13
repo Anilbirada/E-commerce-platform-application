@@ -1,0 +1,34 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --brand-primary: #A0006D;
+  --brand-navy: #29134F;
+  --brand-bg: #FAF6FC;
+  --brand-surface: #FFFFFF;
+  --brand-text: #172033;
+  --brand-muted: #475569;
+  --brand-accent: #F97316;
+  --brand-success: #16A34A;
+  --brand-error: #DC2626;
+}
+
+html, body {
+  background-color: var(--brand-bg);
+  color: var(--brand-text);
+  overflow-x: hidden;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
