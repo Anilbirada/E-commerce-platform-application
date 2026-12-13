@@ -34,7 +34,11 @@ export function resolveMediaUrl(url?: string | null): string | null {
   if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/images/")) {
     return url;
   }
-  const gatewayBase = (process.env.NEXT_PUBLIC_API_URL || "http://localhost:4000/api/v1").replace(/\/api\/v1$/, "");
+  const apiUrl = process.env.NEXT_PUBLIC_API_URL || "/api/v1";
+  if (apiUrl.startsWith("/")) {
+    return url.startsWith("/") ? url : `/${url}`;
+  }
+  const gatewayBase = apiUrl.replace(/\/api\/v1$/, "");
   return `${gatewayBase}${url.startsWith("/") ? url : `/${url}`}`;
 }
 
