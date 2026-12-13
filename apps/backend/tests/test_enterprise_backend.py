@@ -403,3 +403,105 @@ def test_real_catalogue_import_and_manager_pipeline(client: TestClient):
     rb = client.post(f"/api/v1/catalogue-manager/import/{batch_id}/rollback", headers=headers)
     assert rb.status_code == 200
     assert rb.json()["status"] == "rolled_back"
+
+
+def test_security_negative_inputs_and_lockout(client: TestClient):
+    # Duplicate email registration -> 409
+    dup = client.post("/api/v1/auth/register", json={"full_name": "Dup", "email": "cust_a@example.com", "password": "Password123!"})
+    assert dup.status_code == 409
+
+    # Invalid OTP -> 400
+    client.post("/api/v1/auth/otp/request", json={"target": "9876543211", "purpose": "login"})
+    bad_otp = client.post("/api/v1/auth/otp/verify", json={"target": "9876543211", "otp": "000000", "purpose": "login"})
+    assert bad_otp.status_code == 400
+
+    # Account lockout after 5 failed passwords -> 429
+    client.post("/api/v1/auth/register", json={"full_name": "Lock User", "email": "locktest@example.com", "password": "ValidPassword123!"})
+    for _ in range(5):
+        r = client.post("/api/v1/auth/login", json={"identifier": "locktest@example.com", "password": "WrongPassword!"})
+        assert r.status_code == 401
+    locked = client.post("/api/v1/auth/login", json={"identifier": "locktest@example.com", "password": "ValidPassword123!"})
+    assert locked.status_code == 429
+
+    # SQL injection attempt in search -> safe parameterized query
+    sqli = client.get("/api/v1/products?q=' OR 1=1--")
+    assert sqli.status_code == 200
+    assert sqli.json()["total"] == 0
+
+    # Invalid file extension upload to printing -> 400
+    token_a = _login(client, "cust_a@example.com", "Password123!")
+    bad_file = client.post(
+        "/api/v1/printing/orders",
+        headers={"Authorization": f"Bearer {token_a}"},
+        data={"color_mode": "bw", "paper_size": "A4", "sided": "single", "copies": "1", "page_count": "2"},
+        files={"file": ("malware.exe", io.BytesIO(b"MZ"), "application/octet-stream")},
+    )
+    assert bad_file.status_code == 400
+
+    # Invalid payment signature -> 400
+    orders = client.get("/api/v1/orders", headers={"Authorization": f"Bearer {token_a}"}).json()["orders"]
+    oid = orders[0]["id"]
+    pg = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": oid, "provider": "razorpay"}).json()
+    bad_sig = client.post(
+        "/api/v1/payments/verify",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"order_id": oid, "provider_order_id": pg["provider_order_id"], "provider_payment_id": "pay_bad", "provider_signature": "tampered"},
+    )
+    assert bad_sig.status_code == 400
+
+
+def test_coupons_refunds_delivery_b2b_and_image_dashboard(client: TestClient):
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    token_a = _login(client, "cust_a@example.com", "Password123!")
+    cust_headers = {"Authorization": f"Bearer {token_a}"}
+
+    # Create coupon & apply
+    c_res = client.post(
+        "/api/v1/coupons",
+        headers=admin_headers,
+        json={"code": "QA10", "discount_type": "percentage", "discount_value": 10, "min_order_value": 50},
+    )
+    assert c_res.status_code == 201
+    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    client.post("/api/v1/cart/items", headers=cust_headers, json={"product_id": prods[0]["id"], "quantity": 1})
+    applied = client.post("/api/v1/cart/coupon", headers=cust_headers, json={"code": "QA10"})
+    assert applied.status_code == 200
+    assert applied.json()["coupon"]["code"] == "QA10"
+
+    # COD Checkout & Refund request
+    chk = client.post(
+        "/api/v1/checkout",
+        headers=cust_headers,
+        json={"idempotency_key": f"qa-cod-{secrets.token_hex(6)}", "fulfilment_type": "home_delivery", "payment_method": "cod"},
+    )
+    assert chk.status_code == 201
+    oid = chk.json()["order_id"]
+    ref = client.post("/api/v1/refunds", headers=cust_headers, json={"order_id": oid, "amount": 10.0, "reason": "QA refund test"})
+    assert ref.status_code == 201
+
+    # Delivery PIN code check
+    client.post("/api/v1/delivery/areas", headers=admin_headers, json={"pin_code": "560001", "area_name": "MG Road", "city": "Bengaluru"})
+    pin_ok = client.get("/api/v1/delivery/check/560001")
+    assert pin_ok.status_code == 200 and pin_ok.json()["serviceable"] is True
+    pin_no = client.get("/api/v1/delivery/check/999999")
+    assert pin_no.status_code == 200 and pin_no.json()["serviceable"] is False
+
+    # Admin Dashboard, Audit Logs & Image Dashboard
+    dash = client.get("/api/v1/admin/dashboard", headers=admin_headers)
+    assert dash.status_code == 200 and dash.json()["orders"]["total"] >= 1
+    logs = client.get("/api/v1/admin/audit-logs", headers=admin_headers)
+    assert logs.status_code == 200 and len(logs.json()["logs"]) >= 1
+    img_dash = client.get("/api/v1/catalogue-manager/image-dashboard", headers=admin_headers)
+    assert img_dash.status_code == 200 and img_dash.json()["summary"]["total_categories"] == 16
+
+    # Admin Image Upload & Delete
+    up = client.post(
+        f"/api/v1/catalogue-manager/products/{prods[0]['id']}/images/upload?is_primary=true",
+        headers=admin_headers,
+        files={"file": ("qa_photo.png", io.BytesIO(b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR"), "image/png")},
+    )
+    assert up.status_code == 201
+    img_id = up.json()["id"]
+    dl = client.delete(f"/api/v1/catalogue-manager/images/{img_id}", headers=admin_headers)
+    assert dl.status_code == 200

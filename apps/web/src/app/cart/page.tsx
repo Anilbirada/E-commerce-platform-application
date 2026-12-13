@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, Tag, ArrowRight } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -10,6 +11,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { Button, Card, EmptyState, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
 
 export default function CartPage() {
+  const router = useRouter();
   const qc = useQueryClient();
   const { showToast } = useToast();
   const [couponCode, setCouponCode] = useState("");
@@ -162,11 +164,9 @@ export default function CartPage() {
             </div>
           </div>
 
-          <Link href="/checkout" className="block">
-            <Button size="lg" className="w-full">
-              Proceed to Checkout <ArrowRight className="w-4 h-4" />
-            </Button>
-          </Link>
+          <Button size="lg" className="w-full" onClick={() => router.push("/checkout")}>
+            Proceed to Checkout <ArrowRight className="w-4 h-4" />
+          </Button>
         </Card>
       </div>
     </div>

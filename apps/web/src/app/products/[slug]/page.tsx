@@ -191,25 +191,33 @@ export default function ProductDetailPage() {
           </div>
 
           <div className="p-4 rounded-2xl bg-blue-50/50 border border-blue-100 space-y-1">
-            <div className="flex items-baseline gap-3 flex-wrap">
-              <span className="text-3xl font-extrabold text-brand-navy">
-                ₹{Number(price).toLocaleString("en-IN")}
-              </span>
-              {mrp > price && (
-                <span className="text-base text-slate-400 line-through font-medium">
-                  MRP ₹{Number(mrp).toLocaleString("en-IN")}
-                </span>
-              )}
-              {product.discount_percentage > 0 && (
-                <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-400 text-white text-xs font-bold">
-                  Save {product.discount_percentage}%
-                </span>
-              )}
-            </div>
-            <p className="text-xs text-brand-muted">
-              Inclusive of applicable GST ({product.gst_rate}%)
-              {product.wholesale_price ? ` • Wholesale available from ₹${product.wholesale_price}` : ""}
-            </p>
+            {Number(price) > 0 ? (
+              <>
+                <div className="flex items-baseline gap-3 flex-wrap">
+                  <span className="text-3xl font-extrabold text-brand-navy">
+                    ₹{Number(price).toLocaleString("en-IN")}
+                  </span>
+                  {mrp > price && (
+                    <span className="text-base text-slate-400 line-through font-medium">
+                      MRP ₹{Number(mrp).toLocaleString("en-IN")}
+                    </span>
+                  )}
+                  {product.discount_percentage > 0 && (
+                    <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-amber-400 text-white text-xs font-bold">
+                      Save {product.discount_percentage}%
+                    </span>
+                  )}
+                </div>
+                <p className="text-xs text-brand-muted">
+                  Inclusive of applicable GST ({product.gst_rate}%)
+                  {product.wholesale_price ? ` • Wholesale available from ₹${product.wholesale_price}` : ""}
+                </p>
+              </>
+            ) : (
+              <div className="text-lg font-bold text-brand-primary">
+                Price on Request — Confirm in Store
+              </div>
+            )}
           </div>
 
           {product.variants?.length > 1 && (
@@ -258,7 +266,9 @@ export default function ProductDetailPage() {
                       <dd className="font-bold text-brand-navy">{product.pack_size}</dd>
                     </div>
                   )}
-                  {Object.entries(product.specifications).map(([k, v]) => (
+                  {Object.entries(product.specifications)
+                    .filter(([k]) => k !== "pdf_product_id" && k !== "source_file")
+                    .map(([k, v]) => (
                     <div key={k} className="flex justify-between border-b border-slate-100 pb-1.5">
                       <dt className="text-brand-muted capitalize">{k.replace(/_/g, " ")}</dt>
                       <dd className="font-bold text-brand-navy">{String(v)}</dd>
@@ -275,7 +285,7 @@ export default function ProductDetailPage() {
         <div className="lg:col-span-3 lg:sticky lg:top-36">
           <Card className="p-5 space-y-4 border-2 border-slate-200/80 shadow-elevated">
             <div className="text-2xl font-extrabold text-brand-navy">
-              ₹{Number(price).toLocaleString("en-IN")}
+              {Number(price) > 0 ? `₹${Number(price).toLocaleString("en-IN")}` : "Price on Request"}
             </div>
 
             <div className="space-y-2 text-xs text-brand-muted">
@@ -382,6 +392,9 @@ export default function ProductDetailPage() {
 
       {zoomOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Product image zoom preview"
           className="fixed inset-0 z-[100] bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
           onClick={() => setZoomOpen(false)}
         >

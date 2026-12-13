@@ -1,5 +1,11 @@
 # RSR Technologies — Enterprise E-Commerce & Digital Retail Management Platform
 
+## Live Deployment
+- **Production Storefront:** https://adhya-fancy-and-general-store.vercel.app
+- **Login / Register:** https://adhya-fancy-and-general-store.vercel.app/auth
+- **Admin Dashboard:** https://adhya-fancy-and-general-store.vercel.app/admin
+- **Customer Account:** https://adhya-fancy-and-general-store.vercel.app/account
+
 ## 1. Project Overview
 A full-stack, production-grade digital retail management ecosystem built by **RSR Technologies** to convert a physical retail store into a unified online B2C and B2B commerce platform.
 
