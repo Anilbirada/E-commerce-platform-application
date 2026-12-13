@@ -12,6 +12,7 @@ dist/
 build/
 out/
 .expo/
+*.tsbuildinfo
 
 # Environment & secrets
 .env*
