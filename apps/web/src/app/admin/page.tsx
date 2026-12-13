@@ -172,6 +172,9 @@ export default function AdminPortalPage() {
       setProdForm({ name: "", sku: "", category_id: "", mrp: "", selling_price: "", wholesale_price: "", initial_stock: "10" });
       qc.invalidateQueries({ queryKey: ["admin-dashboard"] });
       qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["category-products"] });
+      qc.invalidateQueries({ queryKey: ["storefront-bff"] });
+      qc.invalidateQueries({ queryKey: ["cm-products"] });
     },
   });
 

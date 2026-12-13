@@ -364,7 +364,7 @@ def list_products(
     elif sort == "rating":
         stmt = stmt.order_by(Product.rating_avg.desc())
     else:
-        stmt = stmt.order_by(Product.image_rights_status.desc(), Product.is_featured.desc(), Product.id.desc())
+        stmt = stmt.order_by(Product.id.desc())
 
     all_matching = db.execute(stmt).scalars().all()
     total = len(all_matching)
@@ -455,6 +455,9 @@ def create_product(
         is_featured=payload.is_featured,
         is_trending=payload.is_trending,
         is_deal_of_day=payload.is_deal_of_day,
+        verification_status="verified",
+        publication_status="published",
+        status="active",
         specifications=payload.specifications,
     )
     db.add(product)
