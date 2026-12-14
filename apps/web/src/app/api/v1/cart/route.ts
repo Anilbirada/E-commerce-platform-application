@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { buildCartResponse, readCartCookie } from "@/lib/cartCookie";
+import { buildCartResponse, readCartCookie, readCouponCookie } from "@/lib/cartCookie";
 
 export async function GET() {
-  const items = await readCartCookie();
-  return NextResponse.json(buildCartResponse(items));
+  const [items, coupon] = await Promise.all([readCartCookie(), readCouponCookie()]);
+  return NextResponse.json(buildCartResponse(items, coupon));
 }

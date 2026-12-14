@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
 import { catalogueData } from "@/lib/snapshotStore";
+import { calculateOrderTotals, fromPaise, toPaise } from "@/lib/pricingEngine";
 
 export const CART_COOKIE = "rsr_vercel_cart";
+export const COUPON_COOKIE = "rsr_vercel_coupon";
 
 export interface CookieItem {
   id: number;
@@ -15,25 +17,33 @@ export async function readCartCookie(): Promise<CookieItem[]> {
   const raw = store.get(CART_COOKIE)?.value;
   if (!raw) return [];
   try {
-    return JSON.parse(raw);
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
     return [];
   }
 }
 
-export function buildCartResponse(items: CookieItem[]) {
-  let subtotal = 0;
-  let taxTotal = 0;
+export async function readCouponCookie(): Promise<string | null> {
+  const store = await cookies();
+  return store.get(COUPON_COOKIE)?.value || null;
+}
+
+export function buildCartResponse(
+  items: CookieItem[],
+  couponCode?: string | null,
+  fulfilmentType: string = "home_delivery"
+) {
   const detailed = items
     .map((ci) => {
       const prod = catalogueData.products.find((p) => p.id === ci.product_id);
       if (!prod) return null;
       const v = prod.variants?.find((x: any) => x.id === ci.variant_id) || prod.variants?.[0];
       const unitPrice = Number(v?.selling_price ?? prod.selling_price ?? 0);
-      const lineTotal = unitPrice * ci.quantity;
-      const lineTax = Number(((lineTotal * Number(prod.gst_rate || 18)) / 100).toFixed(2));
-      subtotal += lineTotal;
-      taxTotal += lineTax;
+      if (!Number.isFinite(unitPrice) || unitPrice <= 0) return null;
+      const linePaise = toPaise(unitPrice) * ci.quantity;
+      const gstRate = Number(prod.gst_rate ?? 18);
+      const lineTax = fromPaise(Math.round((linePaise * gstRate) / 100));
       return {
         id: ci.id,
         product_id: prod.id,
@@ -45,25 +55,29 @@ export function buildCartResponse(items: CookieItem[]) {
         image_url: prod.images?.[0]?.url || null,
         quantity: ci.quantity,
         unit_price: unitPrice,
-        gst_rate: prod.gst_rate,
+        gst_rate: gstRate,
         tax_amount: lineTax,
-        line_total: lineTotal,
+        line_total: fromPaise(linePaise),
         saved_for_later: false,
       };
     })
-    .filter(Boolean);
+    .filter(Boolean) as any[];
 
-  const deliveryCharge = subtotal > 0 && subtotal < 499 ? 40 : 0;
+  const totals = calculateOrderTotals(
+    detailed.map((d) => ({
+      unit_price: d.unit_price,
+      quantity: d.quantity,
+      gst_rate: d.gst_rate,
+    })),
+    couponCode,
+    fulfilmentType
+  );
+
   return {
     cart_id: 1,
     guest_token: "vercel-cookie-cart",
     items: detailed,
     saved_for_later: [],
-    coupon: null,
-    subtotal,
-    discount_amount: 0,
-    tax_amount: Number(taxTotal.toFixed(2)),
-    delivery_charge: deliveryCharge,
-    total_amount: Number((subtotal + taxTotal + deliveryCharge).toFixed(2)),
+    ...totals,
   };
 }

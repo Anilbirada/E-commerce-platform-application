@@ -3,6 +3,45 @@ import { useAuthStore } from "@/store/authStore";
 export const API_BASE =
   process.env.NEXT_PUBLIC_API_URL || "/api/v1";
 
+export async function parseSafeJson<T = any>(res: Response): Promise<T> {
+  const contentType = res.headers.get("content-type") || "";
+  if (res.status === 204) {
+    return {} as T;
+  }
+
+  if (!contentType.toLowerCase().includes("application/json")) {
+    const text = await res.text().catch(() => "");
+    if (!res.ok) {
+      throw new Error(
+        `Service error (${res.status}): The server returned an unexpected response. Please try again.`
+      );
+    }
+    throw new Error(
+      text.trim().startsWith("<")
+        ? "API endpoint returned an HTML page instead of JSON. Please refresh or try again."
+        : "Server returned an unexpected non-JSON response."
+    );
+  }
+
+  let data: any;
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("Unable to parse server response. Please try again.");
+  }
+
+  if (!res.ok) {
+    const msg =
+      data?.detail ||
+      data?.message ||
+      data?.error ||
+      `Request failed (${res.status})`;
+    throw new Error(typeof msg === "string" ? msg : JSON.stringify(msg));
+  }
+
+  return data as T;
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit = {}
@@ -19,20 +58,15 @@ export async function apiFetch<T = any>(
     headers.set("X-Guest-Token", guestToken);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    headers,
-  });
-
-  if (!res.ok) {
-    let msg = `Request failed (${res.status})`;
-    try {
-      const err = await res.json();
-      msg = err.detail || err.message || msg;
-    } catch {
-      // ignore
-    }
-    throw new Error(msg);
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      headers,
+    });
+  } catch {
+    throw new Error("Network error: Unable to reach the server. Please check your connection.");
   }
-  return res.json();
+
+  return parseSafeJson<T>(res);
 }

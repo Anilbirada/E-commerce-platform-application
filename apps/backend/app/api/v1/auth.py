@@ -90,24 +90,47 @@ def _issue_tokens(db: Session, user: User, request: Request) -> dict:
     }
 
 
+import re
+
+
+def _normalize_email(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    cleaned = raw.strip().lower()
+    return cleaned if cleaned else None
+
+
+def _normalize_mobile(raw: Optional[str]) -> Optional[str]:
+    if not raw:
+        return None
+    digits = re.sub(r"\D", "", raw.strip())
+    if len(digits) == 12 and digits.startswith("91"):
+        return digits[2:]
+    if len(digits) == 11 and digits.startswith("0"):
+        return digits[1:]
+    return digits if digits else None
+
+
 @router.post("/register", status_code=status.HTTP_201_CREATED)
 def register(payload: RegisterRequest, request: Request, db: Session = Depends(get_db)):
-    if not payload.email and not payload.mobile:
+    norm_email = _normalize_email(str(payload.email)) if payload.email else None
+    norm_mobile = _normalize_mobile(payload.mobile)
+    if not norm_email and not norm_mobile:
         raise HTTPException(status_code=400, detail="Either email or mobile number is required.")
 
     filters = []
-    if payload.email:
-        filters.append(User.email == payload.email.lower())
-    if payload.mobile:
-        filters.append(User.mobile == payload.mobile.strip())
+    if norm_email:
+        filters.append(User.email == norm_email)
+    if norm_mobile:
+        filters.append(User.mobile == norm_mobile)
 
     if db.execute(select(User).where(or_(*filters))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="An account with this email or mobile already exists.")
 
     user = User(
         full_name=payload.full_name.strip(),
-        email=payload.email.lower() if payload.email else None,
-        mobile=payload.mobile.strip() if payload.mobile else None,
+        email=norm_email,
+        mobile=norm_mobile,
         password_hash=hash_password(payload.password),
         is_active=True,
         is_staff=False,
@@ -133,10 +156,17 @@ def register(payload: RegisterRequest, request: Request, db: Session = Depends(g
 
 @router.post("/login")
 def login(payload: LoginRequest, request: Request, db: Session = Depends(get_db)):
-    ident = payload.identifier.strip().lower()
-    user = db.execute(
-        select(User).where(or_(User.email == ident, User.mobile == payload.identifier.strip()))
-    ).scalar_one_or_none()
+    raw_ident = payload.identifier.strip()
+    ident_email = _normalize_email(raw_ident)
+    ident_mobile = _normalize_mobile(raw_ident)
+    lookup_clauses = []
+    if ident_email:
+        lookup_clauses.append(User.email == ident_email)
+    if ident_mobile:
+        lookup_clauses.append(User.mobile == ident_mobile)
+    if raw_ident:
+        lookup_clauses.append(User.mobile == raw_ident)
+    user = db.execute(select(User).where(or_(*lookup_clauses))).scalar_one_or_none() if lookup_clauses else None
 
     if not user or not user.password_hash:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid credentials.")

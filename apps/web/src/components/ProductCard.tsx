@@ -157,33 +157,41 @@ export function ProductCard({
                 )}
               </>
             ) : (
-              <span className="text-sm font-bold text-brand-primary">
-                Price on Request
+              <span className="text-sm font-bold text-amber-700 bg-amber-50 px-2.5 py-1 rounded-lg border border-amber-200">
+                Price Unavailable — Contact Store
               </span>
             )}
           </div>
 
-          <div className={isList ? "flex items-center gap-2" : "grid grid-cols-2 gap-2"}>
-            <Button
-              size="sm"
-              disabled={addToCart.isPending}
-              onClick={() => addToCart.mutate(false)}
-              className={isList ? "" : "w-full"}
-            >
-              <ShoppingCart className="w-4 h-4" />
-              Add to Cart
-            </Button>
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={addToCart.isPending}
-              onClick={() => addToCart.mutate(true)}
-              className={`border-blue-200 text-brand-primary hover:bg-blue-50 ${isList ? "" : "w-full"}`}
-            >
-              <Zap className="w-4 h-4" />
-              Buy Now
-            </Button>
-          </div>
+          {Number(product.selling_price) > 0 ? (
+            <div className={isList ? "flex items-center gap-2" : "grid grid-cols-2 gap-2"}>
+              <Button
+                size="sm"
+                disabled={addToCart.isPending}
+                onClick={() => addToCart.mutate(false)}
+                className={isList ? "" : "w-full"}
+              >
+                <ShoppingCart className="w-4 h-4" />
+                Add to Cart
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={addToCart.isPending}
+                onClick={() => addToCart.mutate(true)}
+                className={`border-blue-200 text-brand-primary hover:bg-blue-50 ${isList ? "" : "w-full"}`}
+              >
+                <Zap className="w-4 h-4" />
+                Buy Now
+              </Button>
+            </div>
+          ) : (
+            <Link href={`/products/${product.slug}`} className="block">
+              <Button size="sm" variant="outline" className="w-full border-slate-200 text-brand-navy hover:bg-slate-50">
+                View Product &amp; Inquire
+              </Button>
+            </Link>
+          )}
         </div>
       </div>
     </div>

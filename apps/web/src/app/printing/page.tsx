@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { FileUp, Printer, Calculator } from "lucide-react";
-import { apiFetch, API_BASE } from "@/lib/api";
+import { apiFetch, API_BASE, parseSafeJson } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card } from "@/components/ui/DesignSystem";
 
@@ -32,20 +32,31 @@ export default function PrintingPage() {
     enabled: !!user,
   });
 
+  const [quoting, setQuoting] = useState(false);
+
   const calcQuote = async () => {
-    const res = await apiFetch("/printing/quote", {
-      method: "POST",
-      body: JSON.stringify({
-        color_mode: colorMode,
-        paper_size: paperSize,
-        sided,
-        page_count: pageCount,
-        copies,
-        binding_type: bindingType || null,
-        lamination,
-      }),
-    });
-    setQuote(res);
+    setError("");
+    setQuoting(true);
+    try {
+      const res = await apiFetch("/printing/quote", {
+        method: "POST",
+        body: JSON.stringify({
+          color_mode: colorMode,
+          paper_size: paperSize,
+          sided,
+          page_count: pageCount,
+          copies,
+          binding_type: bindingType || null,
+          lamination,
+          fulfilment_type: fulfilmentType,
+        }),
+      });
+      setQuote(res);
+    } catch (err: any) {
+      setError(err.message || "Unable to calculate printing quotation.");
+    } finally {
+      setQuoting(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -55,6 +66,7 @@ export default function PrintingPage() {
       return;
     }
     setError("");
+    setResultMsg("");
     setSubmitting(true);
     try {
       const fd = new FormData();
@@ -74,12 +86,16 @@ export default function PrintingPage() {
         headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
         body: fd,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.detail || "Upload failed");
-      setResultMsg(`Print Order ${data.print_order_number} submitted! Quoted: ${data.quoted_amount ? `₹${data.quoted_amount}` : "Pending manual quote"}`);
+      const data = await parseSafeJson(res);
+      setResultMsg(
+        `Print Order ${data.print_order_number} submitted! Quoted: ${
+          data.quoted_amount ? `₹${data.quoted_amount}` : "Pending manual quote"
+        }`
+      );
+      setFile(null);
       qc.invalidateQueries({ queryKey: ["my-printing-orders"] });
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || "Unable to submit print order. Please try again.");
     } finally {
       setSubmitting(false);
     }
@@ -173,8 +189,8 @@ export default function PrintingPage() {
             />
 
             <div className="flex flex-wrap gap-3">
-              <Button type="button" variant="outline" onClick={calcQuote}>
-                <Calculator className="w-4 h-4" /> Calculate Quote
+              <Button type="button" variant="outline" onClick={calcQuote} disabled={quoting}>
+                <Calculator className="w-4 h-4" /> {quoting ? "Calculating..." : "Calculate Quote"}
               </Button>
               {user ? (
                 <Button type="submit" disabled={submitting}>

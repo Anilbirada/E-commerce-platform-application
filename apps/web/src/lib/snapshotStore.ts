@@ -1,4 +1,5 @@
 import snapshot from "@/data/catalogue-snapshot.json";
+import { normalizeProductPricing } from "@/lib/pricingEngine";
 
 export interface SnapshotData {
   settings: any;
@@ -6,7 +7,13 @@ export interface SnapshotData {
   products: any[];
 }
 
-export const catalogueData = snapshot as SnapshotData;
+const rawSnapshot = snapshot as SnapshotData;
+
+export const catalogueData: SnapshotData = {
+  settings: rawSnapshot.settings,
+  categories: rawSnapshot.categories,
+  products: rawSnapshot.products.map((p) => normalizeProductPricing(p)),
+};
 
 export function findCategoryBySlug(slug: string): any | null {
   for (const cat of catalogueData.categories) {
@@ -64,15 +71,35 @@ export function filterProducts(params: URLSearchParams) {
     list = list.filter((p) => allowedIds.has(p.category_id));
   }
 
-  if (minPrice) list = list.filter((p) => Number(p.selling_price) >= Number(minPrice));
-  if (maxPrice) list = list.filter((p) => Number(p.selling_price) <= Number(maxPrice));
+  if (minPrice) {
+    list = list.filter((p) => p.price_status === "configured" && Number(p.selling_price) >= Number(minPrice));
+  }
+  if (maxPrice) {
+    list = list.filter((p) => p.price_status === "configured" && Number(p.selling_price) <= Number(maxPrice));
+  }
   if (featured === "true") list = list.filter((p) => p.is_featured);
   if (trending === "true") list = list.filter((p) => p.is_trending);
   if (deals === "true") list = list.filter((p) => p.is_deal_of_day);
 
-  if (sort === "price_asc") list.sort((a, b) => a.selling_price - b.selling_price);
-  else if (sort === "price_desc") list.sort((a, b) => b.selling_price - a.selling_price);
-  else if (sort === "rating") list.sort((a, b) => b.rating_avg - a.rating_avg);
+  if (sort === "price_asc") {
+    list.sort((a, b) => {
+      const aPriced = a.price_status === "configured" ? 0 : 1;
+      const bPriced = b.price_status === "configured" ? 0 : 1;
+      if (aPriced !== bPriced) return aPriced - bPriced;
+      return a.selling_price - b.selling_price;
+    });
+  } else if (sort === "price_desc") {
+    list.sort((a, b) => b.selling_price - a.selling_price);
+  } else if (sort === "rating") {
+    list.sort((a, b) => b.rating_avg - a.rating_avg);
+  } else {
+    // Default relevance: showcase configured-price products first
+    list.sort((a, b) => {
+      const aPriced = a.price_status === "configured" ? 0 : 1;
+      const bPriced = b.price_status === "configured" ? 0 : 1;
+      return aPriced - bPriced;
+    });
+  }
 
   const total = list.length;
   const start = (page - 1) * pageSize;
