@@ -3,7 +3,7 @@
 import React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ShoppingCart, Star, Heart, Zap } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
@@ -42,14 +42,33 @@ export function ProductCard({
     onError: (err: any) => showToast(err.message || "Could not add to cart", "error"),
   });
 
-  const addWishlist = useMutation({
+  const { data: wishlistData } = useQuery({
+    queryKey: ["wishlist"],
+    queryFn: () => apiFetch("/customers/wishlist"),
+    enabled: !!user,
+    staleTime: 30_000,
+  });
+
+  const isWishlisted = Boolean(
+    (wishlistData?.items || []).some(
+      (item: any) => item.product_id === product.id || item.id === product.id
+    )
+  );
+
+  const toggleWishlist = useMutation({
     mutationFn: () =>
-      apiFetch(`/customers/wishlist/${product.id}`, { method: "POST" }),
-    onSuccess: () => {
+      apiFetch(`/customers/wishlist/${product.id}`, {
+        method: isWishlisted ? "DELETE" : "POST",
+      }),
+    onSuccess: (data: any) => {
+      qc.setQueryData(["wishlist"], data);
       qc.invalidateQueries({ queryKey: ["wishlist"] });
-      showToast("Saved to your Wishlist", "success");
+      showToast(
+        data?.wishlisted === false ? "Removed from your Wishlist" : "Saved to your Wishlist",
+        "success"
+      );
     },
-    onError: (err: any) => showToast(err.message || "Could not save", "error"),
+    onError: (err: any) => showToast(err.message || "Could not update wishlist", "error"),
   });
 
   const primaryImage = product.images?.[0]?.url;
@@ -92,18 +111,23 @@ export function ProductCard({
 
         <button
           type="button"
+          disabled={toggleWishlist.isPending}
           onClick={(e) => {
             e.preventDefault();
             if (!user) {
-              showToast("Sign in to save items to your Wishlist", "info");
+              showToast("Please sign in to save items to your Wishlist", "info");
+              router.push("/auth");
               return;
             }
-            addWishlist.mutate();
+            toggleWishlist.mutate();
           }}
-          aria-label="Add to wishlist"
-          className="absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 text-slate-600 hover:text-pink-600 hover:scale-110 flex items-center justify-center shadow-sm transition-all"
+          aria-label={isWishlisted ? "Remove from wishlist" : "Add to wishlist"}
+          aria-pressed={isWishlisted}
+          className={`absolute top-3 right-3 w-9 h-9 rounded-full bg-white/95 hover:scale-110 flex items-center justify-center shadow-sm transition-all ${
+            isWishlisted ? "text-pink-600" : "text-slate-600 hover:text-pink-600"
+          }`}
         >
-          <Heart className="w-4 h-4" />
+          <Heart className={`w-4 h-4 ${isWishlisted ? "fill-current" : ""}`} />
         </button>
       </Link>
 

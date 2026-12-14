@@ -8,6 +8,8 @@ import {
   ArrowLeft,
   BriefcaseBusiness,
   Check,
+  CheckCircle2,
+  Clock,
   CreditCard,
   Headphones,
   Heart,
@@ -18,10 +20,14 @@ import {
   Plus,
   Printer,
   ShoppingBag,
+  ShoppingCart,
+  Trash2,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import { useToast } from "@/components/ui/ToastProvider";
+import { ProductVisual } from "@/components/ui/ProductVisual";
 import { Badge, Button, Card, EmptyState, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
 
 type Address = {
@@ -55,26 +61,41 @@ const emptyAddress: AddressFormValues = {
   is_default: false,
 };
 
+const CANCELLATION_REASONS = [
+  "Ordered by mistake",
+  "Found a better price",
+  "Delivery taking too long",
+  "Ordered incorrect product",
+  "Changed my mind",
+  "Other",
+];
+
 const accountTiles = [
-  { title: "Your Orders", description: "Track, return, or buy things again", icon: Package, tab: "orders", color: "text-amber-600 bg-amber-50" },
-  { title: "Login & security", description: "View your account details", icon: LockKeyhole, tab: "profile", color: "text-slate-600 bg-slate-100" },
-  { title: "Your business account", description: "Explore bulk orders and business services", icon: BriefcaseBusiness, href: "/b2b", color: "text-violet-600 bg-violet-50" },
-  { title: "Your Addresses", description: "Edit addresses for orders and gifts", icon: MapPin, tab: "addresses", color: "text-orange-500 bg-orange-50" },
-  { title: "Payment options", description: "Choose a payment method at checkout", icon: CreditCard, href: "/checkout", color: "text-sky-600 bg-sky-50" },
-  { title: "Saved Wishlist", description: "View products you saved for later", icon: Heart, tab: "wishlist", color: "text-rose-500 bg-rose-50" },
-  { title: "Printing services", description: "View online printing and Xerox services", icon: Printer, href: "/printing", color: "text-indigo-600 bg-indigo-50" },
-  { title: "Contact Us", description: "Get help with your shopping experience", icon: Headphones, tab: "contact", color: "text-teal-700 bg-teal-50" },
+  { title: "Your Orders", description: "Track, cancel, or review past orders", icon: Package, tab: "orders", color: "text-blue-600 bg-blue-50" },
+  { title: "Saved Wishlist", description: "View & move saved items to cart", icon: Heart, tab: "wishlist", color: "text-rose-500 bg-rose-50" },
+  { title: "Your Addresses", description: "Manage delivery addresses & PIN codes", icon: MapPin, tab: "addresses", color: "text-amber-600 bg-amber-50" },
+  { title: "Login & Security", description: "View profile details & credentials", icon: LockKeyhole, tab: "profile", color: "text-slate-700 bg-slate-100" },
+  { title: "Printing Services", description: "Manage Xerox & document print jobs", icon: Printer, href: "/printing", color: "text-indigo-600 bg-indigo-50" },
+  { title: "Business & Bulk", description: "B2B GSTIN & wholesale quotations", icon: BriefcaseBusiness, href: "/b2b", color: "text-teal-700 bg-teal-50" },
+  { title: "Contact Support", description: "Get help from Adhya Fancy Store", icon: Headphones, tab: "contact", color: "text-emerald-700 bg-emerald-50" },
 ];
 
 function AccountContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const qc = useQueryClient();
+  const { showToast } = useToast();
   const { user, clearSession } = useAuthStore();
   const activeTab = searchParams.get("tab") || "overview";
+
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [addressForm, setAddressForm] = useState<AddressFormValues>(emptyAddress);
+
+  // Order cancellation dialog state
+  const [cancelTargetOrder, setCancelTargetOrder] = useState<any>(null);
+  const [cancelReason, setCancelReason] = useState(CANCELLATION_REASONS[0]);
+  const [cancelNote, setCancelNote] = useState("");
 
   const {
     data: ordersData,
@@ -85,7 +106,7 @@ function AccountContent() {
   } = useQuery({
     queryKey: ["my-orders"],
     queryFn: () => apiFetch("/orders"),
-    enabled: !!user && activeTab === "orders",
+    enabled: !!user && (activeTab === "overview" || activeTab === "orders"),
   });
 
   const {
@@ -97,7 +118,7 @@ function AccountContent() {
   } = useQuery({
     queryKey: ["wishlist"],
     queryFn: () => apiFetch("/customers/wishlist"),
-    enabled: !!user && activeTab === "wishlist",
+    enabled: !!user && (activeTab === "overview" || activeTab === "wishlist"),
   });
 
   const {
@@ -109,13 +130,13 @@ function AccountContent() {
   } = useQuery<Address[]>({
     queryKey: ["customer-addresses"],
     queryFn: () => apiFetch("/customers/addresses"),
-    enabled: !!user && activeTab === "addresses",
+    enabled: !!user && (activeTab === "overview" || activeTab === "addresses"),
   });
 
   const { data: storeSettings } = useQuery({
     queryKey: ["public-settings"],
     queryFn: () => apiFetch("/settings"),
-    enabled: !!user && activeTab === "contact",
+    enabled: !!user && (activeTab === "overview" || activeTab === "contact"),
   });
 
   const saveAddress = useMutation({
@@ -134,6 +155,7 @@ function AccountContent() {
       setShowAddressForm(false);
       setEditingAddress(null);
       setAddressForm(emptyAddress);
+      showToast("Address saved", "success");
     },
   });
 
@@ -152,13 +174,82 @@ function AccountContent() {
   });
 
   const cancelOrder = useMutation({
-    mutationFn: (id: number) =>
+    mutationFn: ({ id, reason, note }: { id: number; reason: string; note?: string }) =>
       apiFetch(`/orders/${id}/cancel`, {
         method: "POST",
-        body: JSON.stringify({ reason: "Customer cancelled" }),
+        body: JSON.stringify({ reason, note }),
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["my-orders"] }),
+    onSuccess: (data: any) => {
+      qc.invalidateQueries({ queryKey: ["my-orders"] });
+      setCancelTargetOrder(null);
+      setCancelNote("");
+      showToast(data?.message || "Order cancelled successfully.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Unable to cancel order", "error"),
   });
+
+  const removeWishlist = useMutation({
+    mutationFn: (productId: number) =>
+      apiFetch(`/customers/wishlist/${productId}`, { method: "DELETE" }),
+    onSuccess: (data: any) => {
+      qc.setQueryData(["wishlist"], data);
+      qc.invalidateQueries({ queryKey: ["wishlist"] });
+      showToast("Removed from Wishlist", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not remove item", "error"),
+  });
+
+  const moveWishlistToCart = useMutation({
+    mutationFn: async (item: any) => {
+      await apiFetch("/cart/items", {
+        method: "POST",
+        body: JSON.stringify({
+          product_id: item.product_id || item.id,
+          variant_id: item.variants?.[0]?.id,
+          quantity: 1,
+        }),
+      });
+      return apiFetch(`/customers/wishlist/${item.product_id || item.id}`, {
+        method: "DELETE",
+      });
+    },
+    onSuccess: (data: any) => {
+      qc.setQueryData(["wishlist"], data);
+      qc.invalidateQueries({ queryKey: ["wishlist"] });
+      qc.invalidateQueries({ queryKey: ["cart"] });
+      showToast("Moved to Shopping Cart", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not move to cart", "error"),
+  });
+
+  const addWishlistToCart = useMutation({
+    mutationFn: (item: any) =>
+      apiFetch("/cart/items", {
+        method: "POST",
+        body: JSON.stringify({
+          product_id: item.product_id || item.id,
+          variant_id: item.variants?.[0]?.id,
+          quantity: 1,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["cart"] });
+      showToast("Added to Shopping Cart", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not add to cart", "error"),
+  });
+
+  const handleSignOut = async () => {
+    try {
+      await apiFetch("/auth/logout", { method: "POST" });
+    } catch {
+      // ignore network error on logout
+    }
+    clearSession();
+    qc.removeQueries({ queryKey: ["wishlist"] });
+    qc.removeQueries({ queryKey: ["my-orders"] });
+    router.push("/");
+  };
 
   const addressActionError = deleteAddress.error ?? setDefaultAddress.error;
   const openTab = (tab: string) => router.push(tab === "overview" ? "/account" : `/account?tab=${tab}`);
@@ -169,50 +260,179 @@ function AccountContent() {
         <Card className="space-y-4 p-8">
           <ShoppingBag className="mx-auto h-12 w-12 text-brand-primary" />
           <h1 className="text-xl font-bold text-brand-navy">Sign in to view your account</h1>
+          <p className="text-sm text-brand-muted">Access your orders, saved wishlist, and delivery addresses.</p>
           <Link href="/auth"><Button>Sign In / Register</Button></Link>
         </Card>
       </div>
     );
   }
 
+  const allOrders = ordersData?.orders || [];
+  const pendingOrdersCount = allOrders.filter((o: any) =>
+    ["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery"].includes(o.order_status)
+  ).length;
+  const completedOrdersCount = allOrders.filter((o: any) => o.order_status === "delivered").length;
+  const wishlistCount = (wishlistData?.items || []).length;
+
   if (activeTab === "overview") {
     return (
-      <div className="mx-auto max-w-6xl px-4 py-8">
-        <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+      <div className="mx-auto max-w-6xl px-4 py-8 space-y-8">
+        {/* Clean Welcome Header */}
+        <div className="rounded-2xl bg-gradient-to-r from-brand-navy to-brand-primary p-6 sm:p-8 text-white shadow-card flex flex-wrap items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Your Account</h1>
-            <p className="mt-1 text-sm text-slate-600">Manage your orders, account details, and preferences.</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-blue-200">Customer Dashboard</p>
+            <h1 className="mt-1 text-2xl sm:text-3xl font-extrabold">
+              Welcome back, {user.full_name}
+            </h1>
+            <p className="mt-1 text-sm text-blue-100">
+              {user.email || user.mobile} • Manage your orders, saved wishlist &amp; delivery addresses
+            </p>
           </div>
-          <div className="flex items-center gap-3 text-sm text-slate-600">
-            <span>Hello, <span className="font-semibold text-slate-900">{user.full_name}</span></span>
-            <Button size="sm" variant="outline" onClick={() => { clearSession(); router.push("/"); }}>
-              <LogOut className="h-4 w-4" /> Sign out
-            </Button>
-          </div>
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={handleSignOut}
+            className="bg-white text-brand-navy border-white hover:bg-blue-50"
+          >
+            <LogOut className="h-4 w-4" /> Sign out
+          </Button>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-          {accountTiles.map(({ title, description, icon: Icon, tab, href, color }) => {
-            const tile = (
-              <>
-                <span className={`flex h-14 w-14 shrink-0 items-center justify-center rounded-xl ${color}`}>
-                  <Icon className="h-7 w-7" strokeWidth={1.8} />
-                </span>
-                <span className="min-w-0">
-                  <span className="block text-lg font-medium text-slate-900">{title}</span>
-                  <span className="mt-1 block text-sm leading-5 text-slate-600">{description}</span>
-                </span>
-              </>
-            );
-            const className = "flex min-h-[126px] items-start gap-4 rounded-xl border border-slate-200 bg-white p-5 transition hover:border-slate-300 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary";
-            return href ? (
-              <Link key={title} href={href} className={className}>{tile}</Link>
-            ) : (
-              <button key={title} type="button" onClick={() => openTab(tab!)} className={`${className} text-left`}>
-                {tile}
+        {/* 4 Aligned Account KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <button type="button" onClick={() => openTab("orders")} className="text-left">
+            <Card className="p-5 hover:shadow-md transition-shadow border border-slate-200/80 h-full">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-brand-muted uppercase">Total Orders</span>
+                <Package className="w-5 h-5 text-brand-primary" />
+              </div>
+              <div className="mt-2 text-3xl font-extrabold text-brand-navy">{allOrders.length}</div>
+              <div className="mt-1 text-xs text-brand-primary font-medium">View order history &rarr;</div>
+            </Card>
+          </button>
+
+          <button type="button" onClick={() => openTab("orders")} className="text-left">
+            <Card className="p-5 hover:shadow-md transition-shadow border border-slate-200/80 h-full">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-brand-muted uppercase">Pending Orders</span>
+                <Clock className="w-5 h-5 text-amber-500" />
+              </div>
+              <div className="mt-2 text-3xl font-extrabold text-brand-navy">{pendingOrdersCount}</div>
+              <div className="mt-1 text-xs text-brand-muted">Active &amp; in progress</div>
+            </Card>
+          </button>
+
+          <button type="button" onClick={() => openTab("orders")} className="text-left">
+            <Card className="p-5 hover:shadow-md transition-shadow border border-slate-200/80 h-full">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-brand-muted uppercase">Completed</span>
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              </div>
+              <div className="mt-2 text-3xl font-extrabold text-brand-navy">{completedOrdersCount}</div>
+              <div className="mt-1 text-xs text-brand-muted">Delivered orders</div>
+            </Card>
+          </button>
+
+          <button type="button" onClick={() => openTab("wishlist")} className="text-left">
+            <Card className="p-5 hover:shadow-md transition-shadow border border-slate-200/80 h-full">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-brand-muted uppercase">Saved Wishlist</span>
+                <Heart className="w-5 h-5 text-pink-600" />
+              </div>
+              <div className="mt-2 text-3xl font-extrabold text-brand-navy">{wishlistCount}</div>
+              <div className="mt-1 text-xs text-brand-primary font-medium">View saved items &rarr;</div>
+            </Card>
+          </button>
+        </div>
+
+        {/* Recent Orders + Account Summary Split */}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-7 p-6 space-y-4 border border-slate-200/80">
+            <div className="flex items-center justify-between">
+              <h2 className="text-lg font-bold text-brand-navy">Recent Orders</h2>
+              <button type="button" onClick={() => openTab("orders")} className="text-xs font-bold text-brand-primary hover:underline">
+                View all ({allOrders.length})
               </button>
-            );
-          })}
+            </div>
+            {allOrders.length === 0 ? (
+              <div className="py-6 text-center text-sm text-brand-muted">
+                No orders placed yet. <Link href="/products" className="text-brand-primary font-semibold underline">Start shopping</Link>
+              </div>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {allOrders.slice(0, 3).map((order: any) => (
+                  <div key={order.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-brand-navy">{order.order_number}</div>
+                      <div className="text-xs text-brand-muted">
+                        {new Date(order.created_at).toLocaleDateString("en-IN")} · {order.item_count || order.items?.length || 1} item(s)
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-brand-navy">₹{Number(order.total_amount).toLocaleString("en-IN")}</span>
+                      <Badge tone={order.order_status === "cancelled" ? "red" : order.order_status === "delivered" ? "green" : "blue"}>
+                        {order.order_status}
+                      </Badge>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+
+          <Card className="lg:col-span-5 p-6 space-y-4 border border-slate-200/80 bg-slate-50/70">
+            <h2 className="text-lg font-bold text-brand-navy">Account &amp; Support Summary</h2>
+            <div className="space-y-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="text-brand-muted">Full Name</span>
+                <span className="font-semibold text-brand-navy">{user.full_name}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-brand-muted">Email</span>
+                <span className="font-semibold text-brand-navy">{user.email || "Not set"}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-brand-muted">Saved Addresses</span>
+                <span className="font-semibold text-brand-navy">{Array.isArray(addresses) ? addresses.length : 0}</span>
+              </div>
+              <div className="flex justify-between">
+                <span className="text-brand-muted">Store Support</span>
+                <span className="font-semibold text-brand-navy">{storeSettings?.contact_number || "Available in Contact tab"}</span>
+              </div>
+            </div>
+            <div className="pt-2 flex gap-2">
+              <Button size="sm" variant="outline" onClick={() => openTab("addresses")} className="flex-1">Manage Addresses</Button>
+              <Button size="sm" variant="outline" onClick={() => openTab("contact")} className="flex-1">Support</Button>
+            </div>
+          </Card>
+        </div>
+
+        {/* Clean Quick Account Navigation */}
+        <div>
+          <h2 className="text-lg font-bold text-brand-navy mb-4">Quick Actions</h2>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            {accountTiles.map(({ title, description, icon: Icon, tab, href, color }) => {
+              const tile = (
+                <>
+                  <span className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-xl ${color}`}>
+                    <Icon className="h-6 w-6" strokeWidth={1.8} />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-base font-bold text-slate-900">{title}</span>
+                    <span className="mt-0.5 block text-xs leading-5 text-slate-600">{description}</span>
+                  </span>
+                </>
+              );
+              const className = "flex items-center gap-4 rounded-xl border border-slate-200 bg-white p-4 transition hover:border-blue-200 hover:shadow-md focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-primary";
+              return href ? (
+                <Link key={title} href={href} className={className}>{tile}</Link>
+              ) : (
+                <button key={title} type="button" onClick={() => openTab(tab!)} className={`${className} text-left`}>
+                  {tile}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </div>
     );
@@ -223,16 +443,16 @@ function AccountContent() {
       <button
         type="button"
         onClick={() => openTab("overview")}
-        className="mb-5 inline-flex items-center gap-2 text-sm font-medium text-sky-700 hover:text-sky-900"
+        className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-brand-primary hover:underline"
       >
-        <ArrowLeft className="h-4 w-4" /> Your Account
+        <ArrowLeft className="h-4 w-4" /> Back to Dashboard
       </button>
 
       {activeTab === "addresses" && (
         <>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
             <div>
-              <h1 className="text-3xl font-medium text-slate-900">Your Addresses</h1>
+              <h1 className="text-3xl font-bold text-slate-900">Your Addresses</h1>
               <p className="mt-1 text-sm text-slate-600">Manage where your orders are delivered.</p>
             </div>
             {!showAddressForm && (
@@ -292,7 +512,7 @@ function AccountContent() {
                   <input required value={addressForm.state} onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" autoComplete="address-level1" />
                 </label>
                 <label className="text-sm font-medium text-slate-700">PIN code
-                  <input required maxLength={12} value={addressForm.pin_code} onChange={(e) => setAddressForm({ ...addressForm, pin_code: e.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" autoComplete="postal-code" />
+                  <input required maxLength={6} value={addressForm.pin_code} onChange={(e) => setAddressForm({ ...addressForm, pin_code: e.target.value })} className="mt-1.5 w-full rounded-lg border border-slate-300 px-3 py-2.5 font-normal" autoComplete="postal-code" />
                 </label>
                 <label className="flex items-center gap-2 text-sm text-slate-700 sm:col-span-2">
                   <input type="checkbox" checked={addressForm.is_default} onChange={(e) => setAddressForm({ ...addressForm, is_default: e.target.checked })} className="h-4 w-4 accent-brand-primary" />
@@ -343,11 +563,6 @@ function AccountContent() {
                   </div>
                 </Card>
               ))}
-              {addresses?.length === 0 && (
-                <div className="flex min-h-[260px] items-center justify-center rounded-xl border border-slate-200 bg-white px-6 text-center text-sm text-slate-600">
-                  You haven&apos;t saved an address yet. Add one to make checkout quicker.
-                </div>
-              )}
             </div>
           )}
           {(deleteAddress.isError || setDefaultAddress.isError) && (
@@ -362,16 +577,16 @@ function AccountContent() {
 
       {activeTab === "profile" && (
         <>
-          <h1 className="mb-6 text-3xl font-medium text-slate-900">Login &amp; security</h1>
+          <h1 className="mb-6 text-3xl font-bold text-slate-900">Login &amp; Security</h1>
           <Card className="divide-y divide-slate-200 p-5 sm:p-6">
             <div className="flex flex-wrap justify-between gap-2 py-4 first:pt-0">
-              <span className="font-medium text-slate-700">Name</span><span className="text-slate-900">{user.full_name}</span>
+              <span className="font-medium text-slate-700">Name</span><span className="text-slate-900 font-semibold">{user.full_name}</span>
             </div>
             <div className="flex flex-wrap justify-between gap-2 py-4">
-              <span className="font-medium text-slate-700">Email</span><span className="text-slate-900">{user.email || "Not provided"}</span>
+              <span className="font-medium text-slate-700">Email</span><span className="text-slate-900 font-semibold">{user.email || "Not provided"}</span>
             </div>
             <div className="flex flex-wrap justify-between gap-2 py-4 last:pb-0">
-              <span className="font-medium text-slate-700">Mobile number</span><span className="text-slate-900">{user.mobile || "Not provided"}</span>
+              <span className="font-medium text-slate-700">Mobile number</span><span className="text-slate-900 font-semibold">{user.mobile || "Not provided"}</span>
             </div>
           </Card>
         </>
@@ -379,12 +594,12 @@ function AccountContent() {
 
       {activeTab === "contact" && (
         <>
-          <h1 className="mb-6 text-3xl font-medium text-slate-900">Contact Us</h1>
+          <h1 className="mb-6 text-3xl font-bold text-slate-900">Contact Support</h1>
           <Card className="space-y-4 p-5 sm:p-6">
-            <p className="text-slate-600">For help with an order or our services, contact the store:</p>
-            <p className="text-slate-900">Phone: {storeSettings?.contact_number || "Contact details are not available right now."}</p>
-            {storeSettings?.whatsapp_number && <p className="text-slate-900">WhatsApp: {storeSettings.whatsapp_number}</p>}
-            {storeSettings?.business_email && <p className="text-slate-900">Email: {storeSettings.business_email}</p>}
+            <p className="text-slate-600">For help with an order, printing job, or delivery area, contact Adhya Fancy Store:</p>
+            <p className="text-slate-900 font-medium">Phone: {storeSettings?.contact_number || "Contact details configurable in Admin Settings"}</p>
+            {storeSettings?.whatsapp_number && <p className="text-slate-900 font-medium">WhatsApp: {storeSettings.whatsapp_number}</p>}
+            {storeSettings?.business_email && <p className="text-slate-900 font-medium">Email: {storeSettings.business_email}</p>}
           </Card>
         </>
       )}
@@ -392,38 +607,152 @@ function AccountContent() {
       {activeTab === "orders" && (
         <>
           <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-            <h1 className="text-3xl font-medium text-slate-900">Your Orders</h1>
+            <h1 className="text-3xl font-bold text-slate-900">Your Orders</h1>
             <Link href="/products"><Button size="sm" variant="outline">Continue shopping</Button></Link>
           </div>
           {ordersLoading ? <LoadingState label="Loading your orders..." /> : null}
           {ordersError ? <ErrorState message={ordersErrorValue instanceof Error ? ordersErrorValue.message : "Unable to load your orders."} onRetry={() => refetchOrders()} /> : null}
-          {!ordersLoading && !ordersError && (ordersData?.orders || []).length === 0 ? (
+          {!ordersLoading && !ordersError && allOrders.length === 0 ? (
             <EmptyState title="No orders placed yet" description="Your order history and tracking updates will appear here." action={<Link href="/products"><Button size="sm">Start Shopping</Button></Link>} />
           ) : null}
-          {(ordersData?.orders || []).map((order: any) => (
-            <Card key={order.id} className="mb-4 space-y-3 p-5">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div><span className="font-bold text-slate-900">{order.order_number}</span><span className="ml-3 text-xs text-slate-500">{new Date(order.created_at).toLocaleDateString("en-IN")}</span></div>
-                <div className="flex items-center gap-2">
-                  <Badge tone={order.order_status === "cancelled" ? "red" : "blue"}>{order.order_status}</Badge>
-                  <Badge tone={order.payment_status === "paid" ? "green" : "amber"}>Payment: {order.payment_status}</Badge>
+          <div className="space-y-4">
+            {allOrders.map((order: any) => {
+              const canCancel = ["pending", "confirmed", "processing"].includes(order.order_status);
+              return (
+                <Card key={order.id} className="p-5 space-y-3 border border-slate-200/80">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <span className="font-bold text-slate-900">{order.order_number}</span>
+                      <span className="ml-3 text-xs text-slate-500">{new Date(order.created_at).toLocaleDateString("en-IN")}</span>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={order.order_status === "cancelled" ? "red" : order.order_status === "delivered" ? "green" : "blue"}>
+                        {order.order_status}
+                      </Badge>
+                      <Badge tone={order.payment_status === "paid" ? "green" : "amber"}>
+                        Payment: {order.payment_status}
+                      </Badge>
+                      {order.order_status === "cancelled" && order.refund_status === "initiated" && (
+                        <Badge tone="green">Refund Initiated</Badge>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="text-sm text-slate-600">
+                    {order.items?.length || order.item_count || 1} item(s) · Total:{" "}
+                    <strong className="text-slate-900">₹{Number(order.total_amount).toLocaleString("en-IN")}</strong>
+                    {order.fulfilment_type === "store_pickup" ? " · Store Pickup" : " · Home Delivery"}
+                  </div>
+
+                  {order.cancellation_reason && (
+                    <div className="text-xs text-red-700 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                      Cancelled: <strong>{order.cancellation_reason}</strong>
+                      {order.cancellation_note ? ` — ${order.cancellation_note}` : ""}
+                    </div>
+                  )}
+
+                  {canCancel && (
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setCancelTargetOrder(order);
+                        setCancelReason(CANCELLATION_REASONS[0]);
+                        setCancelNote("");
+                      }}
+                      className="border-red-200 text-red-700 hover:bg-red-50"
+                    >
+                      Cancel Order
+                    </Button>
+                  )}
+                </Card>
+              );
+            })}
+          </div>
+
+          {/* Order Cancellation Confirmation Modal */}
+          {cancelTargetOrder && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/50 backdrop-blur-sm p-4">
+              <Card className="w-full max-w-md p-6 space-y-4 shadow-elevated">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-lg font-bold text-brand-navy">
+                    Cancel Order {cancelTargetOrder.order_number}?
+                  </h2>
+                  <button
+                    type="button"
+                    aria-label="Close cancellation dialog"
+                    onClick={() => setCancelTargetOrder(null)}
+                    className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
-              </div>
-              <div className="text-sm text-slate-600">{order.items?.length} item(s) · Total: <strong className="text-slate-900">₹{order.total_amount}</strong></div>
-              {!["shipped", "delivered", "cancelled"].includes(order.order_status) && (
-                <Button size="sm" variant="outline" disabled={cancelOrder.isPending} onClick={() => cancelOrder.mutate(order.id)}>
-                  Cancel order
-                </Button>
-              )}
-            </Card>
-          ))}
-          {cancelOrder.isError && <p role="alert" className="mt-3 text-sm text-red-700">{cancelOrder.error instanceof Error ? cancelOrder.error.message : "Unable to cancel this order."}</p>}
+                <p className="text-xs text-brand-muted">
+                  Please select a reason for cancelling this order. Eligible online payments will be refunded automatically.
+                </p>
+                <div className="space-y-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-brand-navy mb-1">
+                      Cancellation Reason
+                    </label>
+                    <select
+                      value={cancelReason}
+                      onChange={(e) => setCancelReason(e.target.value)}
+                      className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                    >
+                      {CANCELLATION_REASONS.map((r) => (
+                        <option key={r} value={r}>{r}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-brand-navy mb-1">
+                      Additional Details (Optional)
+                    </label>
+                    <textarea
+                      rows={2}
+                      value={cancelNote}
+                      onChange={(e) => setCancelNote(e.target.value)}
+                      placeholder="Any additional note..."
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => setCancelTargetOrder(null)}
+                  >
+                    Keep Order
+                  </Button>
+                  <Button
+                    type="button"
+                    disabled={cancelOrder.isPending}
+                    onClick={() =>
+                      cancelOrder.mutate({
+                        id: cancelTargetOrder.id,
+                        reason: cancelReason,
+                        note: cancelNote.trim() || undefined,
+                      })
+                    }
+                    className="bg-red-600 hover:bg-red-700 text-white"
+                  >
+                    {cancelOrder.isPending ? "Cancelling..." : "Confirm Cancellation"}
+                  </Button>
+                </div>
+              </Card>
+            </div>
+          )}
         </>
       )}
 
       {activeTab === "wishlist" && (
         <>
-          <h1 className="mb-6 text-3xl font-medium text-slate-900">Saved Wishlist</h1>
+          <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
+            <h1 className="text-3xl font-bold text-slate-900">Saved Wishlist ({wishlistCount})</h1>
+            <Link href="/products"><Button size="sm" variant="outline">Browse More</Button></Link>
+          </div>
           {wishlistLoading ? <LoadingState label="Loading your wishlist..." /> : null}
           {wishlistError ? <ErrorState message={wishlistErrorValue instanceof Error ? wishlistErrorValue.message : "Unable to load your wishlist."} onRetry={() => refetchWishlist()} /> : null}
           {!wishlistLoading && !wishlistError && (wishlistData?.items || []).length === 0 ? (
@@ -431,9 +760,64 @@ function AccountContent() {
           ) : null}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             {(wishlistData?.items || []).map((item: any) => (
-              <Card key={item.id} className="flex items-center justify-between gap-3 p-4">
-                <Link href={`/products/${item.slug}`} className="font-semibold text-slate-900 hover:text-brand-primary">{item.name}</Link>
-                <span className="shrink-0 font-bold text-slate-900">₹{item.selling_price}</span>
+              <Card key={item.id} className="p-4 flex gap-4 items-center border border-slate-200/80">
+                <Link href={`/products/${item.slug}`} className="w-24 h-24 rounded-xl overflow-hidden bg-slate-50 border border-slate-100 shrink-0">
+                  <ProductVisual
+                    imageUrl={item.image_url}
+                    productName={item.name}
+                    brandName={item.brand_name}
+                    categoryName={item.category_name}
+                    showLabel={false}
+                  />
+                </Link>
+                <div className="flex-1 min-w-0 space-y-1.5">
+                  <Link href={`/products/${item.slug}`} className="font-bold text-sm text-brand-navy hover:text-brand-primary line-clamp-2 block">
+                    {item.name}
+                  </Link>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {Number(item.selling_price) > 0 ? (
+                      <span className="font-extrabold text-base text-brand-navy">
+                        ₹{Number(item.selling_price).toLocaleString("en-IN")}
+                      </span>
+                    ) : (
+                      <span className="text-xs font-semibold text-amber-700">Price Unavailable</span>
+                    )}
+                    <Badge tone={item.in_stock ? "green" : "blue"}>
+                      {item.in_stock ? "In Stock" : "Store & Delivery"}
+                    </Badge>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {Number(item.selling_price) > 0 && (
+                      <>
+                        <Button
+                          size="sm"
+                          disabled={moveWishlistToCart.isPending}
+                          onClick={() => moveWishlistToCart.mutate(item)}
+                        >
+                          <ShoppingCart className="w-3.5 h-3.5" /> Move to Cart
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="outline"
+                          disabled={addWishlistToCart.isPending}
+                          onClick={() => addWishlistToCart.mutate(item)}
+                        >
+                          Add to Cart
+                        </Button>
+                      </>
+                    )}
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      disabled={removeWishlist.isPending}
+                      onClick={() => removeWishlist.mutate(item.product_id || item.id)}
+                      aria-label={`Remove ${item.name} from wishlist`}
+                      className="text-red-600 border-red-200 hover:bg-red-50"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
+                </div>
               </Card>
             ))}
           </div>

@@ -26,6 +26,7 @@ import {
   PartyPopper,
   Star,
   LayoutGrid,
+  Check,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -67,7 +68,10 @@ export function CategorySidebar({
   });
 
   const categories = (data?.categories || []).filter((c: any) =>
-    c.name.toLowerCase().includes(filterText.trim().toLowerCase())
+    c.name.toLowerCase().includes(filterText.trim().toLowerCase()) ||
+    (c.subcategories || []).some((s: any) =>
+      s.name.toLowerCase().includes(filterText.trim().toLowerCase())
+    )
   );
 
   const toggleExpand = (id: number) => {
@@ -83,23 +87,27 @@ export function CategorySidebar({
           value={filterText}
           onChange={(e) => setFilterText(e.target.value)}
           placeholder="Filter 16 categories..."
-          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:bg-white focus:border-brand-primary"
+          className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm focus:bg-white focus:border-purple-500 outline-none"
         />
       </div>
 
       <div className="space-y-1 max-h-[calc(100vh-220px)] overflow-y-auto no-scrollbar pr-1">
         {categories.map((cat: any, idx: number) => {
           const Icon = ICON_MAP[cat.icon_name] || LayoutGrid;
-          const isActive = activeSlug === cat.slug;
+          const isCatDirectlyActive = activeSlug === cat.slug;
+          const hasActiveSub = (cat.subcategories || []).some(
+            (sub: any) => sub.slug === activeSlug
+          );
+          const isActive = isCatDirectlyActive || hasActiveSub;
           const isExp = !!expanded[cat.id] || isActive;
           const num = String(idx + 1).padStart(2, "0");
 
           return (
             <div key={cat.id} className="rounded-xl overflow-hidden">
               <div
-                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-colors ${
+                className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl transition-all ${
                   isActive
-                    ? "bg-blue-50 text-brand-primary border border-blue-200"
+                    ? "bg-purple-600 text-white shadow-sm"
                     : "hover:bg-slate-50 text-brand-text"
                 }`}
               >
@@ -112,14 +120,19 @@ export function CategorySidebar({
                     }
                     if (isMobile) setMobileOpen(false);
                   }}
+                  aria-current={isCatDirectlyActive ? "page" : undefined}
                   className="flex items-center gap-2.5 flex-1 min-w-0"
                 >
-                  <span className="text-[11px] font-bold text-slate-400 w-5 shrink-0">
+                  <span
+                    className={`text-[11px] font-bold w-5 shrink-0 ${
+                      isActive ? "text-purple-200" : "text-slate-400"
+                    }`}
+                  >
                     {num}.
                   </span>
                   <Icon
                     className={`w-4 h-4 shrink-0 ${
-                      isActive ? "text-brand-primary" : "text-slate-500"
+                      isActive ? "text-white" : "text-slate-500"
                     }`}
                   />
                   <span className="text-[13px] font-semibold leading-snug line-clamp-2">
@@ -132,7 +145,12 @@ export function CategorySidebar({
                     type="button"
                     onClick={() => toggleExpand(cat.id)}
                     aria-label={`Toggle ${cat.name} subcategories`}
-                    className="p-1 text-slate-400 hover:text-brand-primary shrink-0"
+                    aria-expanded={isExp}
+                    className={`p-1 rounded-lg shrink-0 transition-colors ${
+                      isActive
+                        ? "text-purple-100 hover:text-white hover:bg-purple-500"
+                        : "text-slate-400 hover:text-purple-600"
+                    }`}
                   >
                     {isExp ? (
                       <ChevronDown className="w-4 h-4" />
@@ -144,17 +162,49 @@ export function CategorySidebar({
               </div>
 
               {isExp && cat.subcategories?.length > 0 && (
-                <div className="pl-10 pr-2 py-1 space-y-1">
-                  {cat.subcategories.map((sub: any) => (
-                    <Link
-                      key={sub.id}
-                      href={`/categories/${cat.slug}`}
-                      onClick={() => isMobile && setMobileOpen(false)}
-                      className="block py-1 text-xs font-medium text-brand-muted hover:text-brand-primary truncate"
-                    >
-                      • {sub.name}
-                    </Link>
-                  ))}
+                <div className="pl-7 pr-1.5 py-1.5 space-y-1 bg-slate-50/60 rounded-b-xl">
+                  {cat.subcategories.map((sub: any) => {
+                    const isSubActive = activeSlug === sub.slug;
+                    return (
+                      <Link
+                        key={sub.id}
+                        href={`/categories/${sub.slug}`}
+                        onClick={(e) => {
+                          if (onSelectCategory) {
+                            e.preventDefault();
+                            onSelectCategory(sub.slug);
+                          }
+                          if (isMobile) setMobileOpen(false);
+                        }}
+                        aria-current={isSubActive ? "page" : undefined}
+                        className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-lg text-xs transition-all ${
+                          isSubActive
+                            ? "bg-purple-100 text-purple-900 border-l-4 border-purple-600 font-bold shadow-xs"
+                            : "text-slate-700 font-medium hover:bg-purple-50 hover:text-purple-800"
+                        }`}
+                      >
+                        <span className="truncate flex items-center gap-1.5">
+                          {isSubActive ? (
+                            <Check className="w-3.5 h-3.5 text-purple-700 shrink-0" />
+                          ) : (
+                            <span className="w-1.5 h-1.5 rounded-full bg-slate-300 shrink-0" />
+                          )}
+                          <span className="truncate">{sub.name}</span>
+                        </span>
+                        {typeof sub.product_count === "number" && (
+                          <span
+                            className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full shrink-0 ${
+                              isSubActive
+                                ? "bg-purple-200 text-purple-900"
+                                : "bg-slate-200/70 text-slate-600"
+                            }`}
+                          >
+                            {sub.product_count}
+                          </span>
+                        )}
+                      </Link>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -173,7 +223,7 @@ export function CategorySidebar({
           onClick={() => setMobileOpen(true)}
           className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-white border border-slate-200 shadow-card text-sm font-bold text-brand-navy"
         >
-          <LayoutGrid className="w-4 h-4 text-brand-primary" />
+          <LayoutGrid className="w-4 h-4 text-purple-600" />
           All Categories (16 Departments)
         </button>
       </div>

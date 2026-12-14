@@ -78,15 +78,51 @@ export default function ProductDetailPage() {
     onError: (err: any) => showToast(err.message || "Failed to add to cart", "error"),
   });
 
-  const addWishlist = useMutation({
-    mutationFn: () => apiFetch(`/customers/wishlist/${product.id}`, { method: "POST" }),
-    onSuccess: () => showToast("Saved to Wishlist", "success"),
+  const { data: wishlistData } = useQuery({
+    queryKey: ["wishlist"],
+    queryFn: () => apiFetch("/customers/wishlist"),
+    enabled: !!user,
+    staleTime: 30_000,
   });
 
+  const isWishlisted = Boolean(
+    product &&
+      (wishlistData?.items || []).some(
+        (item: any) => item.product_id === product.id || item.id === product.id
+      )
+  );
+
+  const toggleWishlist = useMutation({
+    mutationFn: () =>
+      apiFetch(`/customers/wishlist/${product.id}`, {
+        method: isWishlisted ? "DELETE" : "POST",
+      }),
+    onSuccess: (data: any) => {
+      qc.setQueryData(["wishlist"], data);
+      qc.invalidateQueries({ queryKey: ["wishlist"] });
+      showToast(
+        data?.wishlisted === false ? "Removed from Wishlist" : "Saved to Wishlist",
+        "success"
+      );
+    },
+    onError: (err: any) => showToast(err.message || "Could not update wishlist", "error"),
+  });
+
+  const [pinError, setPinError] = useState("");
   const checkPin = async () => {
-    if (!pinCode.trim()) return;
-    const res = await apiFetch(`/delivery/check/${pinCode.trim()}`);
-    setPinResult(res);
+    const cleaned = pinCode.trim();
+    setPinError("");
+    setPinResult(null);
+    if (!/^[1-9][0-9]{5}$/.test(cleaned)) {
+      setPinError("Please enter a valid 6-digit PIN code.");
+      return;
+    }
+    try {
+      const res = await apiFetch(`/delivery/check/${cleaned}`);
+      setPinResult(res);
+    } catch (err: any) {
+      setPinError(err.message || "Please enter a valid 6-digit PIN code.");
+    }
   };
 
   if (isLoading) return <LoadingState label="Loading product details..." />;
@@ -316,12 +352,25 @@ export default function ProductDetailPage() {
                 />
                 <Button size="sm" variant="outline" onClick={checkPin}>Check</Button>
               </div>
+              {pinError && (
+                <p role="alert" className="text-[11px] font-semibold text-brand-error">
+                  {pinError}
+                </p>
+              )}
               {pinResult && (
-                <p className="text-[11px] text-brand-muted flex items-start gap-1">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-brand-success shrink-0 mt-0.5" />
+                <p
+                  className={`text-[11px] flex items-start gap-1 font-medium ${
+                    pinResult.serviceable ? "text-emerald-700" : "text-brand-error"
+                  }`}
+                >
+                  <CheckCircle2
+                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                      pinResult.serviceable ? "text-brand-success" : "text-brand-error"
+                    }`}
+                  />
                   <span>
                     {pinResult.serviceable
-                      ? `Deliverable to ${pinResult.area_name} (${pinResult.estimated_days})`
+                      ? `Great! Delivery is available at your location. (${pinResult.area_name}, ${pinResult.city} • ${pinResult.estimated_days}${pinResult.base_charge ? ` • ₹${pinResult.base_charge} delivery` : ""})`
                       : pinResult.message}
                   </span>
                 </p>
@@ -339,33 +388,48 @@ export default function ProductDetailPage() {
             </div>
 
             <div className="space-y-2.5 pt-1">
-              <Button
-                size="lg"
-                className="w-full"
-                disabled={addToCart.isPending}
-                onClick={() => addToCart.mutate(false)}
-              >
-                <ShoppingCart className="w-4 h-4" /> Add to Cart
-              </Button>
-              <Button
-                size="lg"
-                variant="secondary"
-                className="w-full"
-                disabled={addToCart.isPending}
-                onClick={() => addToCart.mutate(true)}
-              >
-                <Zap className="w-4 h-4" /> Buy Now
-              </Button>
-              {user && (
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="w-full"
-                  onClick={() => addWishlist.mutate()}
-                >
-                  <Heart className="w-4 h-4 text-pink-600" /> Save to Wishlist
-                </Button>
+              {Number(price) > 0 ? (
+                <>
+                  <Button
+                    size="lg"
+                    className="w-full"
+                    disabled={addToCart.isPending}
+                    onClick={() => addToCart.mutate(false)}
+                  >
+                    <ShoppingCart className="w-4 h-4" /> Add to Cart
+                  </Button>
+                  <Button
+                    size="lg"
+                    variant="secondary"
+                    className="w-full"
+                    disabled={addToCart.isPending}
+                    onClick={() => addToCart.mutate(true)}
+                  >
+                    <Zap className="w-4 h-4" /> Buy Now
+                  </Button>
+                </>
+              ) : (
+                <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-amber-800 text-center">
+                  Price unavailable online — please contact store to order.
+                </div>
               )}
+              <Button
+                size="sm"
+                variant="outline"
+                className={`w-full ${isWishlisted ? "border-pink-300 bg-pink-50 text-pink-700" : ""}`}
+                disabled={toggleWishlist.isPending}
+                onClick={() => {
+                  if (!user) {
+                    showToast("Please sign in to save items to your Wishlist", "info");
+                    router.push("/auth");
+                    return;
+                  }
+                  toggleWishlist.mutate();
+                }}
+              >
+                <Heart className={`w-4 h-4 text-pink-600 ${isWishlisted ? "fill-current" : ""}`} />
+                {isWishlisted ? "Saved in Wishlist (Remove)" : "Save to Wishlist"}
+              </Button>
             </div>
 
             {product.warranty_info && (

@@ -153,18 +153,26 @@ def admin_issue_quotation(
 
 # ---------- Delivery & PIN Code Check ----------
 
+import re
+
+
 @router.get("/delivery/check/{pin_code}")
 def check_pincode_serviceability(pin_code: str, db: Session = Depends(get_db)):
-    area = db.execute(select(DeliveryArea).where(DeliveryArea.pin_code == pin_code.strip(), DeliveryArea.is_serviceable == True)).scalar_one_or_none()
+    pin = pin_code.strip()
+    if not re.fullmatch(r"[1-9][0-9]{5}", pin):
+        raise HTTPException(status_code=400, detail="Please enter a valid 6-digit PIN code.")
+    area = db.execute(select(DeliveryArea).where(DeliveryArea.pin_code == pin, DeliveryArea.is_serviceable == True)).scalar_one_or_none()
     if not area:
         return {
-            "pin_code": pin_code.strip(),
+            "valid_format": True,
+            "pin_code": pin,
             "serviceable": False,
             "store_pickup_available": True,
-            "message": "Home delivery for this PIN code is not yet configured. Store pickup is available.",
+            "message": "Unable to deliver the product to this location. Please change the PIN code.",
         }
     zone = db.get(ShippingZone, area.zone_id)
     return {
+        "valid_format": True,
         "pin_code": area.pin_code,
         "serviceable": True,
         "area_name": area.area_name,
@@ -174,6 +182,7 @@ def check_pincode_serviceability(pin_code: str, db: Session = Depends(get_db)):
         "base_charge": float(zone.base_charge) if zone else 40.0,
         "free_shipping_above": float(zone.free_shipping_above) if zone and zone.free_shipping_above else None,
         "estimated_days": f"{zone.estimated_days_min}-{zone.estimated_days_max} days" if zone else "1-3 days",
+        "message": "Great! Delivery is available at your location.",
     }
 
 

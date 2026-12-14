@@ -25,6 +25,8 @@ export default function CheckoutPage() {
   });
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [pinStatus, setPinStatus] = useState<any>(null);
+  const [pinChecking, setPinChecking] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<any>(null);
 
   const { data: cart, isLoading } = useQuery({
@@ -32,9 +34,46 @@ export default function CheckoutPage() {
     queryFn: () => apiFetch("/cart"),
   });
 
+  const validatePinCode = async (rawPin: string) => {
+    const cleaned = rawPin.trim();
+    setPinStatus(null);
+    if (!/^[1-9][0-9]{5}$/.test(cleaned)) {
+      setPinStatus({ serviceable: false, message: "Please enter a valid 6-digit PIN code." });
+      return null;
+    }
+    setPinChecking(true);
+    try {
+      const res = await apiFetch(`/delivery/check/${cleaned}`);
+      setPinStatus(res);
+      if (res.serviceable && res.city) {
+        setAddress((prev) => ({
+          ...prev,
+          city: prev.city || res.city || "",
+          state: prev.state || res.state || "",
+        }));
+      }
+      return res;
+    } catch (err: any) {
+      const fail = { serviceable: false, message: err.message || "Please enter a valid 6-digit PIN code." };
+      setPinStatus(fail);
+      return fail;
+    } finally {
+      setPinChecking(false);
+    }
+  };
+
   const handlePlaceOrder = async (e: React.FormEvent) => {
     e.preventDefault();
     setError("");
+
+    if (fulfilmentType === "home_delivery") {
+      const pinCheck = await validatePinCode(address.pin_code);
+      if (!pinCheck || !pinCheck.serviceable) {
+        setError(pinCheck?.message || "Please enter a valid 6-digit PIN code.");
+        return;
+      }
+    }
+
     setSubmitting(true);
     try {
       const idempotency_key = `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -134,7 +173,48 @@ export default function CheckoutPage() {
               <input required placeholder="Address Line 1" value={address.line1} onChange={(e) => setAddress({ ...address, line1: e.target.value })} className="sm:col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
               <input required placeholder="City" value={address.city} onChange={(e) => setAddress({ ...address, city: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
               <input required placeholder="State" value={address.state} onChange={(e) => setAddress({ ...address, state: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-              <input required maxLength={6} placeholder="PIN Code" value={address.pin_code} onChange={(e) => setAddress({ ...address, pin_code: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
+              <div className="sm:col-span-2 space-y-2">
+                <div className="flex gap-2">
+                  <input
+                    required
+                    maxLength={6}
+                    placeholder="6-digit PIN Code (e.g. 560001)"
+                    value={address.pin_code}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setAddress({ ...address, pin_code: val });
+                      if (val.trim().length === 6) {
+                        validatePinCode(val);
+                      } else {
+                        setPinStatus(null);
+                      }
+                    }}
+                    className="flex-1 px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pinChecking}
+                    onClick={() => validatePinCode(address.pin_code)}
+                  >
+                    {pinChecking ? "Checking..." : "Verify PIN"}
+                  </Button>
+                </div>
+                {pinStatus && (
+                  <div
+                    role="status"
+                    className={`p-2.5 rounded-xl text-xs font-semibold ${
+                      pinStatus.serviceable
+                        ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                        : "bg-red-50 text-brand-error border border-red-200"
+                    }`}
+                  >
+                    {pinStatus.serviceable
+                      ? `Great! Delivery is available at your location. (${pinStatus.area_name}, ${pinStatus.city} • ${pinStatus.estimated_days})`
+                      : pinStatus.message}
+                  </div>
+                )}
+              </div>
             </div>
           </Card>
         )}

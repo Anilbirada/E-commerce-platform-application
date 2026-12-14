@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2 } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
@@ -11,7 +11,8 @@ export default function AdminPortalPage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
   const { accessToken } = useAuthStore();
-  const [tab, setTab] = useState<"dashboard" | "catalogue" | "products" | "inventory" | "orders" | "printing" | "settings">("dashboard");
+  const [tab, setTab] = useState<"dashboard" | "catalogue" | "products" | "inventory" | "orders" | "printing" | "delivery" | "settings">("dashboard");
+  const [pinForm, setPinForm] = useState({ pin_code: "", area_name: "", city: "", state: "Karnataka", base_charge: "40", estimated_days: "1-3 days" });
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [importPreview, setImportPreview] = useState<any>(null);
   const [imgProductId, setImgProductId] = useState("");
@@ -79,6 +80,36 @@ export default function AdminPortalPage() {
     queryKey: ["cm-batches"],
     queryFn: () => apiFetch("/catalogue-manager/batches"),
     enabled: !!user?.is_staff && tab === "catalogue",
+  });
+
+  const { data: deliveryAreas } = useQuery({
+    queryKey: ["admin-delivery-areas"],
+    queryFn: () => apiFetch("/delivery/areas"),
+    enabled: !!user?.is_staff && tab === "delivery",
+  });
+
+  const addDeliveryArea = useMutation({
+    mutationFn: () =>
+      apiFetch("/delivery/areas", {
+        method: "POST",
+        body: JSON.stringify({
+          pin_code: pinForm.pin_code.trim(),
+          area_name: pinForm.area_name.trim(),
+          city: pinForm.city.trim(),
+          state: pinForm.state.trim(),
+          base_charge: Number(pinForm.base_charge || 40),
+          estimated_days: pinForm.estimated_days.trim(),
+        }),
+      }),
+    onSuccess: () => {
+      setPinForm({ pin_code: "", area_name: "", city: "", state: "Karnataka", base_charge: "40", estimated_days: "1-3 days" });
+      qc.invalidateQueries({ queryKey: ["admin-delivery-areas"] });
+    },
+  });
+
+  const removeDeliveryArea = useMutation({
+    mutationFn: (pin: string) => apiFetch(`/delivery/areas/${pin}`, { method: "DELETE" }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-delivery-areas"] }),
   });
 
   const { data: imgDash } = useQuery({
@@ -229,6 +260,7 @@ export default function AdminPortalPage() {
             { id: "inventory", label: "Inventory", icon: Boxes },
             { id: "orders", label: "Orders", icon: ClipboardList },
             { id: "printing", label: "Print Jobs", icon: Printer },
+            { id: "delivery", label: "Delivery PINs", icon: MapPin },
             { id: "settings", label: "Business Settings", icon: Settings },
           ].map((t) => {
             const Icon = t.icon;
@@ -534,6 +566,95 @@ export default function AdminPortalPage() {
             </div>
           ))}
         </Card>
+      )}
+
+      {tab === "delivery" && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <Card className="lg:col-span-5 p-6 space-y-4">
+            <h2 className="font-bold text-lg text-brand-navy">Add Serviceable PIN Code</h2>
+            <p className="text-xs text-brand-muted">Only configured 6-digit Indian PIN codes are accepted for home delivery.</p>
+            <div className="space-y-3">
+              <input
+                maxLength={6}
+                placeholder="6-digit PIN Code (e.g. 560001)"
+                value={pinForm.pin_code}
+                onChange={(e) => setPinForm({ ...pinForm, pin_code: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <input
+                placeholder="Area / Locality Name"
+                value={pinForm.area_name}
+                onChange={(e) => setPinForm({ ...pinForm, area_name: e.target.value })}
+                className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  placeholder="City"
+                  value={pinForm.city}
+                  onChange={(e) => setPinForm({ ...pinForm, city: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="State"
+                  value={pinForm.state}
+                  onChange={(e) => setPinForm({ ...pinForm, state: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  type="number"
+                  placeholder="Delivery Fee (₹)"
+                  value={pinForm.base_charge}
+                  onChange={(e) => setPinForm({ ...pinForm, base_charge: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Est. Days (e.g. 1-2 days)"
+                  value={pinForm.estimated_days}
+                  onChange={(e) => setPinForm({ ...pinForm, estimated_days: e.target.value })}
+                  className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              {addDeliveryArea.isError && (
+                <p className="text-xs text-brand-error font-medium">
+                  {(addDeliveryArea.error as Error)?.message || "Invalid PIN code."}
+                </p>
+              )}
+              <Button onClick={() => addDeliveryArea.mutate()} disabled={addDeliveryArea.isPending} className="w-full">
+                {addDeliveryArea.isPending ? "Saving..." : "Add Serviceable PIN"}
+              </Button>
+            </div>
+          </Card>
+
+          <Card className="lg:col-span-7 p-6 space-y-4">
+            <h2 className="font-bold text-lg text-brand-navy">
+              Configured Delivery Areas ({deliveryAreas?.areas?.length || 0})
+            </h2>
+            <div className="divide-y divide-slate-100">
+              {(deliveryAreas?.areas || []).map((a: any) => (
+                <div key={a.pin_code} className="py-3 flex items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-sm text-brand-navy">
+                      {a.pin_code} — {a.area_name}
+                    </div>
+                    <div className="text-xs text-brand-muted">
+                      {a.city}, {a.state} • Fee: ₹{a.base_charge} • {a.estimated_days}
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    onClick={() => removeDeliveryArea.mutate(a.pin_code)}
+                    className="text-red-600 border-red-200 hover:bg-red-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
       )}
 
       {tab === "settings" && (

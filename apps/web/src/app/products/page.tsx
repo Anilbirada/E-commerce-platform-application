@@ -12,10 +12,11 @@ import { EmptyState, ErrorState, LoadingState, Button } from "@/components/ui/De
 function ProductsContent() {
   const searchParams = useSearchParams();
   const q = searchParams.get("q") || "";
+  const urlCat = searchParams.get("category") || searchParams.get("category_slug") || "";
   const [sort, setSort] = useState("relevance");
   const [page, setPage] = useState(1);
   const [view, setView] = useState<"grid" | "list">("grid");
-  const [selectedCategory, setSelectedCategory] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState(urlCat);
   const [maxPrice, setMaxPrice] = useState("");
 
   const params = new URLSearchParams();

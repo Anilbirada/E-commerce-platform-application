@@ -6,9 +6,24 @@ export async function GET(
   context: { params: Promise<{ slug: string }> }
 ) {
   const { slug } = await context.params;
-  const cat = findCategoryBySlug(slug);
-  if (!cat) {
+  const found = findCategoryBySlug(slug);
+  if (!found) {
     return NextResponse.json({ detail: "Category not found." }, { status: 404 });
   }
-  return NextResponse.json(cat);
+  if (found.isSubcategory && found.parentCategory) {
+    return NextResponse.json({
+      ...found.category,
+      is_subcategory: true,
+      parent_category: {
+        id: found.parentCategory.id,
+        name: found.parentCategory.name,
+        slug: found.parentCategory.slug,
+      },
+      subcategories: found.parentCategory.subcategories || [],
+    });
+  }
+  return NextResponse.json({
+    ...found.category,
+    is_subcategory: false,
+  });
 }
