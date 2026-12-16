@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2 } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
@@ -11,7 +11,10 @@ export default function AdminPortalPage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
   const { accessToken } = useAuthStore();
-  const [tab, setTab] = useState<"dashboard" | "catalogue" | "products" | "inventory" | "orders" | "printing" | "delivery" | "settings">("dashboard");
+  const [tab, setTab] = useState<"dashboard" | "catalogue" | "products" | "inventory" | "orders" | "payments" | "customers" | "printing" | "delivery" | "settings">("dashboard");
+  const [qrFile, setQrFile] = useState<File | null>(null);
+  const [qrMsg, setQrMsg] = useState("");
+  const [editingRulePrices, setEditingRulePrices] = useState<Record<number, string>>({});
   const [pinForm, setPinForm] = useState({ pin_code: "", area_name: "", city: "", state: "Karnataka", base_charge: "40", estimated_days: "1-3 days" });
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const [importPreview, setImportPreview] = useState<any>(null);
@@ -87,6 +90,98 @@ export default function AdminPortalPage() {
     queryFn: () => apiFetch("/delivery/areas"),
     enabled: !!user?.is_staff && tab === "delivery",
   });
+
+  const { data: paymentsData } = useQuery({
+    queryKey: ["admin-payments"],
+    queryFn: () => apiFetch("/admin/payments"),
+    enabled: !!user?.is_staff && tab === "payments",
+  });
+
+  const { data: refundsData } = useQuery({
+    queryKey: ["admin-refunds"],
+    queryFn: () => apiFetch("/admin/refunds"),
+    enabled: !!user?.is_staff && tab === "payments",
+  });
+
+  const { data: customersData } = useQuery({
+    queryKey: ["admin-customers"],
+    queryFn: () => apiFetch("/admin/customers"),
+    enabled: !!user?.is_staff && tab === "customers",
+  });
+
+  const { data: printRulesData } = useQuery({
+    queryKey: ["admin-print-rules"],
+    queryFn: () => apiFetch("/printing/admin/price-rules"),
+    enabled: !!user?.is_staff && tab === "printing",
+  });
+
+  const { data: pubSettings } = useQuery({
+    queryKey: ["public-settings"],
+    queryFn: () => apiFetch("/settings"),
+  });
+
+  const verifyUpiPayment = useMutation({
+    mutationFn: ({ id, decision, notes }: { id: number; decision: "approve" | "reject"; notes?: string }) =>
+      apiFetch(`/admin/payments/${id}/verify-upi`, {
+        method: "POST",
+        body: JSON.stringify({ decision, notes }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-payments"] });
+      qc.invalidateQueries({ queryKey: ["admin-dashboard"] });
+      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+    },
+  });
+
+  const processRefund = useMutation({
+    mutationFn: ({ id, decision }: { id: number; decision: "process" | "reject" }) =>
+      apiFetch(`/admin/refunds/${id}/process`, {
+        method: "POST",
+        body: JSON.stringify({ decision }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["admin-refunds"] });
+      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+    },
+  });
+
+  const updateCustomerClass = useMutation({
+    mutationFn: ({ id, customer_type }: { id: number; customer_type: string }) =>
+      apiFetch(`/admin/customers/${id}/classification`, {
+        method: "PATCH",
+        body: JSON.stringify({ customer_type }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-customers"] }),
+  });
+
+  const updatePrintRule = useMutation({
+    mutationFn: ({ id, price_per_page }: { id: number; price_per_page: number }) =>
+      apiFetch(`/printing/admin/price-rules/${id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ price_per_page }),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-print-rules"] }),
+  });
+
+  const handleUpiQrUpload = async () => {
+    if (!qrFile) return;
+    setQrMsg("Uploading UPI QR...");
+    const fd = new FormData();
+    fd.append("file", qrFile);
+    const res = await fetch(`${API_BASE}/settings/upi-qr`, {
+      method: "POST",
+      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      body: fd,
+    });
+    const data = await res.json();
+    if (res.ok) {
+      setQrMsg(`UPI QR uploaded: ${data.upi_qr_image_url}`);
+      setQrFile(null);
+      qc.invalidateQueries({ queryKey: ["public-settings"] });
+    } else {
+      setQrMsg(data.detail || "Upload failed");
+    }
+  };
 
   const addDeliveryArea = useMutation({
     mutationFn: () =>
@@ -259,7 +354,9 @@ export default function AdminPortalPage() {
             { id: "products", label: "Add Product", icon: Plus },
             { id: "inventory", label: "Inventory", icon: Boxes },
             { id: "orders", label: "Orders", icon: ClipboardList },
-            { id: "printing", label: "Print Jobs", icon: Printer },
+            { id: "payments", label: "Payments", icon: CreditCard },
+            { id: "customers", label: "Customers", icon: Users },
+            { id: "printing", label: "Printing", icon: Printer },
             { id: "delivery", label: "Delivery PINs", icon: MapPin },
             { id: "settings", label: "Business Settings", icon: Settings },
           ].map((t) => {
@@ -284,25 +381,34 @@ export default function AdminPortalPage() {
           <div className="space-y-6">
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
               <Card className="p-5">
-                <div className="text-xs text-brand-muted">Total Revenue</div>
+                <div className="text-xs text-brand-muted">Total Revenue (Today: ₹{Number(dash?.revenue?.today || 0).toLocaleString("en-IN")})</div>
                 <div className="text-2xl font-bold text-brand-navy mt-1">₹{Number(dash?.revenue?.total || 0).toLocaleString("en-IN")}</div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Total Orders</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.orders?.total || 0}</div>
-                <div className="text-xs text-amber-600 mt-1">{dash?.orders?.pending || 0} pending</div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Active Products</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.catalogue?.total_products || 0}</div>
-                <div className="text-xs text-brand-error mt-1">{dash?.catalogue?.low_stock_products || 0} low stock</div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Service Jobs</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">
-                  {(dash?.services?.printing_jobs || 0) + (dash?.services?.customization_jobs || 0)}
+                <div className="text-xs text-brand-muted mt-1">
+                  Retail: ₹{Number(dash?.revenue?.retail || 0).toLocaleString("en-IN")} • Wholesale: ₹{Number(dash?.revenue?.wholesale || 0).toLocaleString("en-IN")}
                 </div>
-                <div className="text-xs text-brand-muted mt-1">{dash?.services?.b2b_requests || 0} B2B RFQs</div>
+              </Card>
+              <Card className="p-5">
+                <div className="text-xs text-brand-muted">Total Orders (Today: {dash?.orders?.today || 0})</div>
+                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.orders?.total || 0}</div>
+                <div className="text-xs text-amber-600 mt-1">
+                  {dash?.orders?.pending || 0} pending • {dash?.orders?.completed || 0} delivered • {dash?.orders?.cancelled || 0} cancelled
+                </div>
+              </Card>
+              <Card className="p-5">
+                <div className="text-xs text-brand-muted">Customers &amp; Products</div>
+                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.customers?.total || 0} Customers</div>
+                <div className="text-xs text-brand-error mt-1">
+                  {dash?.catalogue?.total_products || 0} products • {dash?.catalogue?.low_stock_products || 0} low stock
+                </div>
+              </Card>
+              <Card className="p-5">
+                <div className="text-xs text-brand-muted">Printing &amp; Pending Payments</div>
+                <div className="text-2xl font-bold text-brand-navy mt-1">
+                  ₹{Number(dash?.revenue?.printing || 0).toLocaleString("en-IN")} Print Rev
+                </div>
+                <div className="text-xs text-amber-600 mt-1">
+                  {dash?.payments?.pending_verification || 0} pending payments • {dash?.services?.printing_jobs || 0} print jobs
+                </div>
               </Card>
             </div>
 
@@ -553,19 +659,154 @@ export default function AdminPortalPage() {
         </Card>
       )}
 
-      {tab === "printing" && (
-        <Card className="p-5 space-y-3">
-          <h2 className="font-bold text-brand-navy">Printing Staff Queue</h2>
-          {(printData?.orders || []).map((p: any) => (
-            <div key={p.id} className="p-3 rounded-xl border border-slate-100 flex items-center justify-between">
-              <div>
-                <div className="font-semibold text-sm">{p.print_order_number} — {p.color_mode.toUpperCase()} {p.paper_size} ({p.copies} copies)</div>
-                <div className="text-xs text-brand-muted">Status: {p.status} • Quote: ₹{p.quoted_amount ?? "Manual"}</div>
+      {tab === "payments" && (
+        <div className="space-y-6">
+          <Card className="p-5 space-y-3">
+            <h2 className="font-bold text-brand-navy">Payment Records &amp; UPI QR Verification</h2>
+            {(paymentsData?.payments || []).length === 0 ? (
+              <p className="text-sm text-brand-muted">No payment records found yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {(paymentsData?.payments || []).map((p: any) => (
+                  <div key={p.id} className="p-3 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-semibold text-sm">
+                        {p.order_number || `Order #${p.order_id}`} — ₹{Number(p.amount).toLocaleString("en-IN")} ({p.provider.toUpperCase()})
+                      </div>
+                      <div className="text-xs text-brand-muted">
+                        Status: <strong>{p.status}</strong>
+                        {p.upi_reference ? ` • UPI UTR: ${p.upi_reference}` : ""}
+                        {p.provider_payment_id ? ` • Txn: ${p.provider_payment_id}` : ""}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge tone={p.status === "captured" ? "green" : p.status === "rejected" || p.status === "failed" ? "red" : "amber"}>
+                        {p.status}
+                      </Badge>
+                      {p.provider === "upi_qr" && p.status === "pending_verification" && (
+                        <>
+                          <Button
+                            size="sm"
+                            onClick={() => verifyUpiPayment.mutate({ id: p.id, decision: "approve", notes: "Verified in bank/UPI records" })}
+                            disabled={verifyUpiPayment.isPending}
+                          >
+                            <Check className="w-3.5 h-3.5" /> Verify &amp; Confirm
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => verifyUpiPayment.mutate({ id: p.id, decision: "reject", notes: "UTR not found in merchant records" })}
+                            disabled={verifyUpiPayment.isPending}
+                            className="text-red-600 border-red-200"
+                          >
+                            <XCircle className="w-3.5 h-3.5" /> Reject
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                ))}
               </div>
-              <Badge tone="blue">{p.status}</Badge>
-            </div>
-          ))}
+            )}
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <h2 className="font-bold text-brand-navy">Refund Requests</h2>
+            {(refundsData?.refunds || []).length === 0 ? (
+              <p className="text-sm text-brand-muted">No refund requests.</p>
+            ) : (
+              (refundsData?.refunds || []).map((r: any) => (
+                <div key={r.id} className="p-3 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-sm">{r.order_number || `Order #${r.order_id}`} — ₹{r.amount}</div>
+                    <div className="text-xs text-brand-muted">Reason: {r.reason} • Status: {r.status}</div>
+                  </div>
+                  {r.status === "requested" && (
+                    <div className="flex gap-2">
+                      <Button size="sm" onClick={() => processRefund.mutate({ id: r.id, decision: "process" })}>Process Refund</Button>
+                      <Button size="sm" variant="outline" onClick={() => processRefund.mutate({ id: r.id, decision: "reject" })}>Reject</Button>
+                    </div>
+                  )}
+                </div>
+              ))
+            )}
+          </Card>
+        </div>
+      )}
+
+      {tab === "customers" && (
+        <Card className="p-5 space-y-3">
+          <h2 className="font-bold text-brand-navy">Customer Directory &amp; Wholesale Classification</h2>
+          <div className="divide-y divide-slate-100">
+            {(customersData?.customers || []).map((c: any) => (
+              <div key={c.id} className="py-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-semibold text-sm text-brand-navy">{c.full_name}</div>
+                  <div className="text-xs text-brand-muted">
+                    {c.email || "No email"} • {c.mobile || "No mobile"} • {c.order_count} orders • ₹{Number(c.total_spent).toLocaleString("en-IN")} spent
+                  </div>
+                </div>
+                <select
+                  value={c.customer_type || "individual"}
+                  onChange={(e) => updateCustomerClass.mutate({ id: c.id, customer_type: e.target.value })}
+                  className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium"
+                >
+                  <option value="individual">Individual (Retail)</option>
+                  <option value="wholesale">Wholesale Customer</option>
+                  <option value="business">Business Customer</option>
+                </select>
+              </div>
+            ))}
+          </div>
         </Card>
+      )}
+
+      {tab === "printing" && (
+        <div className="space-y-6">
+          <Card className="p-5 space-y-3">
+            <h2 className="font-bold text-brand-navy">Printing Price Rules (Configurable without code changes)</h2>
+            <div className="space-y-2">
+              {(printRulesData?.price_rules || []).map((r: any) => (
+                <div key={r.id} className="p-3 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-semibold text-sm">{r.service_name || `${r.color_mode.toUpperCase()} ${r.paper_size} (${r.sided})`}</div>
+                    <div className="text-xs text-brand-muted">
+                      Basis: <strong>{r.pricing_basis}</strong> • Binding: ₹{r.binding_price} • Lamination: ₹{r.lamination_price_per_page}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      step="0.5"
+                      value={editingRulePrices[r.id] ?? String(r.price_per_page)}
+                      onChange={(e) => setEditingRulePrices({ ...editingRulePrices, [r.id]: e.target.value })}
+                      className="w-24 px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold"
+                    />
+                    <Button
+                      size="sm"
+                      onClick={() => updatePrintRule.mutate({ id: r.id, price_per_page: Number(editingRulePrices[r.id] ?? r.price_per_page) })}
+                    >
+                      Save ₹
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
+          <Card className="p-5 space-y-3">
+            <h2 className="font-bold text-brand-navy">Printing Staff Queue</h2>
+            {(printData?.orders || []).map((p: any) => (
+              <div key={p.id} className="p-3 rounded-xl border border-slate-100 flex items-center justify-between">
+                <div>
+                  <div className="font-semibold text-sm">{p.print_order_number} — {p.color_mode.toUpperCase()} {p.paper_size} ({p.copies} copies)</div>
+                  <div className="text-xs text-brand-muted">Status: {p.status} • Quote: ₹{p.quoted_amount ?? "Manual"}</div>
+                </div>
+                <Badge tone="blue">{p.status}</Badge>
+              </div>
+            ))}
+          </Card>
+        </div>
       )}
 
       {tab === "delivery" && (
@@ -673,6 +914,22 @@ export default function AdminPortalPage() {
             Save Business Settings
           </Button>
           {updateSettings.isSuccess && <p className="text-xs text-brand-success font-medium">Business settings saved!</p>}
+
+          <div className="pt-4 border-t space-y-3">
+            <h3 className="font-bold text-sm text-brand-navy flex items-center gap-2">
+              <QrCode className="w-4 h-4 text-brand-primary" /> Business UPI QR Code Asset
+            </h3>
+            {pubSettings?.upi_qr_image_url && (
+              <img src={pubSettings.upi_qr_image_url} alt="Current Business UPI QR" className="w-36 h-36 object-contain border rounded-xl p-1" />
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <input type="file" accept="image/*" onChange={(e) => setQrFile(e.target.files?.[0] || null)} className="text-xs" />
+              <Button size="sm" variant="outline" onClick={handleUpiQrUpload} disabled={!qrFile}>
+                Upload UPI QR Image
+              </Button>
+            </div>
+            {qrMsg && <p className="text-xs text-brand-primary font-medium">{qrMsg}</p>}
+          </div>
         </Card>
       )}
     </div>

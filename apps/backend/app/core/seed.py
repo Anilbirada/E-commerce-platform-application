@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.models.auth import Permission, Role, RolePermission
 from app.models.catalogue import Category
-from app.models.delivery import ShippingZone
+from app.models.delivery import DeliveryArea, ShippingZone
 from app.models.inventory import StockLocation
 from app.models.services import CustomizationTemplate, PrintingPriceRule, PrintingService
 from app.models.settings import BusinessSetting
@@ -101,9 +101,25 @@ SIXTEEN_CATEGORIES = [
 
 
 def seed_initial_data(db: Session) -> None:
-    # 1. Business settings (configurable onboarding defaults)
-    if not db.execute(select(BusinessSetting)).scalar_one_or_none():
+    # 1. Business settings (authoritative client details; configurable from Admin Portal)
+    biz = db.execute(select(BusinessSetting)).scalar_one_or_none()
+    if not biz:
         db.add(BusinessSetting())
+    else:
+        if not biz.upi_qr_image_url:
+            biz.upi_qr_image_url = "/images/adhya-upi-qr.jpg"
+        if biz.legal_business_name == "[TO BE PROVIDED]" or biz.business_email == "[TO BE PROVIDED]":
+            biz.legal_business_name = "ADHYA FANCY GENERAL STORE"
+            biz.store_display_name = "ADHYA FANCY GENERAL STORE"
+            biz.owner_name = "ADHYA FANCY GENERAL STORE"
+            biz.contact_number = "7676997703, 6361076303"
+            biz.whatsapp_number = "7676997703"
+            biz.business_email = "Adhyafancygeneralstore@gmail.com"
+            biz.physical_address = "#108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105"
+            biz.state = "Karnataka"
+            biz.district = "Bengaluru Urban"
+            biz.city = "Yaranadahalli"
+            biz.pin_code = "560105"
 
     # 2. Permissions & 13 Roles
     perm_map = {}
@@ -135,14 +151,27 @@ def seed_initial_data(db: Session) -> None:
     if not db.execute(select(StockLocation).where(StockLocation.code == "MAIN-STORE")).scalar_one_or_none():
         db.add(StockLocation(name="Main Retail Store", code="MAIN-STORE", is_primary=True, is_active=True))
 
-    # 4. Default Shipping Zone
-    if not db.execute(select(ShippingZone)).scalar_one_or_none():
-        db.add(ShippingZone(
+    # 4. Default Shipping Zone & Local Store PIN Code (560105 - Yaranadahalli)
+    zone = db.execute(select(ShippingZone)).scalar_one_or_none()
+    if not zone:
+        zone = ShippingZone(
             name="Local & Regional Delivery",
             base_charge=Decimal("40.00"),
             free_shipping_above=Decimal("499.00"),
             estimated_days_min=1,
             estimated_days_max=3,
+        )
+        db.add(zone)
+        db.flush()
+    if not db.execute(select(DeliveryArea).where(DeliveryArea.pin_code == "560105")).scalar_one_or_none():
+        db.add(DeliveryArea(
+            zone_id=zone.id,
+            pin_code="560105",
+            area_name="Yaranadahalli",
+            city="Bengaluru",
+            cod_available=True,
+            express_available=True,
+            is_serviceable=True,
         ))
 
     # 5. All 16 Primary Categories & Subcategories
@@ -181,12 +210,14 @@ def seed_initial_data(db: Session) -> None:
 
     if not db.execute(select(PrintingPriceRule)).first():
         db.add_all([
-            PrintingPriceRule(color_mode="bw", paper_size="A4", sided="single", price_per_page=Decimal("2.00")),
-            PrintingPriceRule(color_mode="bw", paper_size="A4", sided="double", price_per_page=Decimal("3.00")),
-            PrintingPriceRule(color_mode="color", paper_size="A4", sided="single", price_per_page=Decimal("10.00")),
-            PrintingPriceRule(color_mode="color", paper_size="A4", sided="double", price_per_page=Decimal("18.00")),
-            PrintingPriceRule(color_mode="bw", paper_size="A3", sided="single", price_per_page=Decimal("5.00")),
-            PrintingPriceRule(color_mode="color", paper_size="A3", sided="single", price_per_page=Decimal("25.00")),
+            PrintingPriceRule(service_name="B&W Single-Side Printing / Xerox", color_mode="bw", paper_size="A4", sided="single", pricing_basis="per_page", price_per_page=Decimal("2.00"), binding_price=Decimal("30.00"), lamination_price_per_page=Decimal("60.00")),
+            PrintingPriceRule(service_name="B&W Both-Side Printing / Xerox", color_mode="bw", paper_size="A4", sided="double", pricing_basis="per_page", price_per_page=Decimal("4.00"), binding_price=Decimal("30.00"), lamination_price_per_page=Decimal("60.00")),
+            PrintingPriceRule(service_name="Colour Single-Side Printing / Xerox", color_mode="color", paper_size="A4", sided="single", pricing_basis="per_page", price_per_page=Decimal("10.00"), binding_price=Decimal("30.00"), lamination_price_per_page=Decimal("60.00")),
+            PrintingPriceRule(service_name="Colour Both-Side Printing / Xerox", color_mode="color", paper_size="A4", sided="double", pricing_basis="per_page", price_per_page=Decimal("20.00"), binding_price=Decimal("30.00"), lamination_price_per_page=Decimal("60.00")),
+            PrintingPriceRule(service_name="B&W A3 Printing", color_mode="bw", paper_size="A3", sided="single", pricing_basis="per_page", price_per_page=Decimal("5.00"), binding_price=Decimal("40.00"), lamination_price_per_page=Decimal("80.00")),
+            PrintingPriceRule(service_name="Colour A3 Printing", color_mode="color", paper_size="A3", sided="single", pricing_basis="per_page", price_per_page=Decimal("25.00"), binding_price=Decimal("40.00"), lamination_price_per_page=Decimal("80.00")),
+            PrintingPriceRule(service_name="A4 Sheet Lamination", color_mode="lamination", paper_size="A4", sided="single", pricing_basis="per_sheet", price_per_page=Decimal("60.00"), binding_price=Decimal("0.00"), lamination_price_per_page=Decimal("60.00")),
+            PrintingPriceRule(service_name="Small Aadhaar Card Lamination", color_mode="lamination", paper_size="Aadhaar", sided="single", pricing_basis="per_item", price_per_page=Decimal("30.00"), binding_price=Decimal("0.00"), lamination_price_per_page=Decimal("30.00")),
         ])
 
     # 7. Customization Studio Templates
@@ -211,8 +242,16 @@ def seed_initial_data(db: Session) -> None:
             CustomizationTemplate(
                 product_type="phone_case",
                 name="Custom Printed Mobile Back Cover",
-                base_price=Decimal("349.00"),
+                base_price=Decimal("450.00"),
                 available_colors=["#FFFFFF", "#172033", "#Transparent"],
+                available_sizes=["Standard"],
+                canvas_config={"width": 260, "height": 480, "print_area": {"x": 30, "y": 40, "w": 200, "h": 400}},
+            ),
+            CustomizationTemplate(
+                product_type="magic_case",
+                name="Magic Case (Heat-Reveal Custom Case)",
+                base_price=Decimal("750.00"),
+                available_colors=["#172033", "#7C3AED", "#2463EB"],
                 available_sizes=["Standard"],
                 canvas_config={"width": 260, "height": 480, "print_area": {"x": 30, "y": 40, "w": 200, "h": 400}},
             ),

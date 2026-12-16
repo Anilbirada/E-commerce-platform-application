@@ -1,10 +1,12 @@
+from datetime import datetime, timezone
 from decimal import Decimal
 import hmac
 import hashlib
 import secrets
 from typing import Optional
+import httpx
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -193,9 +195,35 @@ def create_payment_order(
         raise HTTPException(status_code=404, detail="Order not found.")
     if not user.is_staff and order.user_id != user.id:
         raise HTTPException(status_code=403, detail="Not authorized.")
+    if order.payment_status == "paid":
+        raise HTTPException(status_code=400, detail="Order is already paid.")
 
     provider = payload.provider or settings.PAYMENT_PROVIDER
     provider_order_id = f"pg_ord_{secrets.token_hex(8)}"
+    raw_resp: dict = {}
+
+    if provider == "razorpay" and settings.RAZORPAY_KEY_ID and settings.RAZORPAY_KEY_SECRET:
+        amount_paise = int((order.total_amount * Decimal("100")).quantize(Decimal("1")))
+        try:
+            resp = httpx.post(
+                "https://api.razorpay.com/v1/orders",
+                auth=(settings.RAZORPAY_KEY_ID, settings.RAZORPAY_KEY_SECRET),
+                json={
+                    "amount": amount_paise,
+                    "currency": "INR",
+                    "receipt": order.order_number,
+                    "notes": {"order_id": str(order.id), "order_number": order.order_number},
+                },
+                timeout=10.0,
+            )
+            if resp.status_code not in (200, 201):
+                raise HTTPException(status_code=502, detail="Razorpay order creation failed.")
+            raw_resp = resp.json()
+            provider_order_id = raw_resp["id"]
+        except httpx.RequestError as exc:
+            raise HTTPException(status_code=502, detail=f"Razorpay gateway unreachable: {exc}") from exc
+    elif provider == "razorpay" and not settings.PAYMENT_TEST_MODE:
+        raise HTTPException(status_code=503, detail="Razorpay credentials are not configured.")
 
     payment = Payment(
         order_id=order.id,
@@ -204,6 +232,7 @@ def create_payment_order(
         amount=order.total_amount,
         currency="INR",
         status="created",
+        raw_response=raw_resp,
     )
     db.add(payment)
     db.commit()
@@ -211,9 +240,73 @@ def create_payment_order(
         "payment_id": payment.id,
         "provider": provider,
         "provider_order_id": provider_order_id,
+        "key_id": settings.RAZORPAY_KEY_ID or None,
         "amount": float(order.total_amount),
+        "amount_paise": int((order.total_amount * Decimal("100")).quantize(Decimal("1"))),
         "currency": "INR",
-        "test_mode": settings.PAYMENT_TEST_MODE,
+        "test_mode": settings.PAYMENT_TEST_MODE and not bool(settings.RAZORPAY_KEY_ID),
+    }
+
+
+class UpiQrSubmitRequest(BaseModel):
+    order_id: int
+    upi_reference: str = Field(..., min_length=6, max_length=128)
+
+
+@router.post("/payments/upi-qr/submit")
+def submit_upi_qr_payment(
+    payload: UpiQrSubmitRequest,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    order = db.get(Order, payload.order_id)
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if not user.is_staff and order.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized.")
+    if order.payment_status == "paid":
+        raise HTTPException(status_code=400, detail="Order is already paid.")
+
+    ref = payload.upi_reference.strip()
+    existing_pending = db.execute(
+        select(Payment).where(
+            Payment.order_id == order.id,
+            Payment.provider == "upi_qr",
+            Payment.status.in_(["pending_verification", "captured"]),
+        )
+    ).scalar_one_or_none()
+    if existing_pending:
+        raise HTTPException(status_code=409, detail="A UPI payment submission already exists for this order.")
+
+    payment = Payment(
+        order_id=order.id,
+        provider="upi_qr",
+        provider_order_id=f"upi_{order.order_number}_{secrets.token_hex(4)}",
+        upi_reference=ref,
+        amount=order.total_amount,
+        currency="INR",
+        status="pending_verification",
+        method="upi_qr",
+    )
+    db.add(payment)
+    order.payment_method = "upi_qr"
+    order.payment_status = "pending_verification"
+    db.add(OrderStatusHistory(
+        order_id=order.id,
+        status=order.order_status,
+        note=f"UPI QR reference submitted ({ref}) — awaiting admin verification",
+        actor_user_id=user.id,
+    ))
+    db.commit()
+    db.refresh(payment)
+    return {
+        "payment_id": payment.id,
+        "order_id": order.id,
+        "order_number": order.order_number,
+        "payment_status": order.payment_status,
+        "order_status": order.order_status,
+        "upi_reference": payment.upi_reference,
+        "message": "UPI payment reference submitted. Order will be confirmed after admin verification.",
     }
 
 
@@ -340,3 +433,175 @@ def request_refund(
     db.commit()
     db.refresh(ref)
     return {"id": ref.id, "status": ref.status}
+
+
+# ---------- Admin Payment & Refund Management ----------
+
+@router.get("/admin/payments")
+def admin_list_payments(
+    provider: Optional[str] = None,
+    status_filter: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("orders:manage")),
+):
+    stmt = select(Payment).order_by(Payment.id.desc())
+    if provider:
+        stmt = stmt.where(Payment.provider == provider)
+    if status_filter:
+        stmt = stmt.where(Payment.status == status_filter)
+    payments = db.execute(stmt).scalars().all()
+    results = []
+    for p in payments:
+        order = db.get(Order, p.order_id)
+        results.append({
+            "id": p.id,
+            "order_id": p.order_id,
+            "order_number": order.order_number if order else None,
+            "provider": p.provider,
+            "provider_order_id": p.provider_order_id,
+            "provider_payment_id": p.provider_payment_id,
+            "upi_reference": p.upi_reference,
+            "amount": float(p.amount),
+            "currency": p.currency,
+            "status": p.status,
+            "method": p.method,
+            "verification_notes": p.verification_notes,
+            "verified_at": p.verified_at,
+            "created_at": p.created_at,
+        })
+    return {"payments": results}
+
+
+class UpiVerifyDecision(BaseModel):
+    decision: str  # approve | reject
+    notes: Optional[str] = None
+
+
+@router.post("/admin/payments/{payment_id}/verify-upi")
+def admin_verify_upi_payment(
+    payment_id: int,
+    payload: UpiVerifyDecision,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("orders:manage")),
+):
+    payment = db.get(Payment, payment_id)
+    if not payment:
+        raise HTTPException(status_code=404, detail="Payment record not found.")
+    if payment.provider != "upi_qr":
+        raise HTTPException(status_code=400, detail="Only UPI QR payments require manual UPI verification.")
+    if payment.status in ("captured", "rejected", "refunded"):
+        raise HTTPException(status_code=409, detail=f"Payment already finalized in '{payment.status}' status.")
+
+    decision = payload.decision.lower().strip()
+    if decision not in ("approve", "reject"):
+        raise HTTPException(status_code=400, detail="Decision must be 'approve' or 'reject'.")
+
+    order = db.get(Order, payment.order_id)
+    now = datetime.now(timezone.utc)
+    payment.verified_by_id = admin.id
+    payment.verified_at = now
+    payment.verification_notes = payload.notes
+
+    if decision == "approve":
+        payment.status = "captured"
+        payment.provider_payment_id = payment.upi_reference
+        db.add(PaymentTransaction(
+            payment_id=payment.id,
+            transaction_type="capture",
+            amount=payment.amount,
+            status="success",
+            provider_reference=payment.upi_reference,
+        ))
+        if order:
+            order.payment_status = "paid"
+            if order.order_status == "pending":
+                order.order_status = "confirmed"
+                db.add(OrderStatusHistory(
+                    order_id=order.id,
+                    status="confirmed",
+                    note=f"UPI QR payment verified by admin ({payment.upi_reference})",
+                    actor_user_id=admin.id,
+                ))
+    else:
+        payment.status = "rejected"
+        if order:
+            order.payment_status = "failed"
+            db.add(OrderStatusHistory(
+                order_id=order.id,
+                status=order.order_status,
+                note=f"UPI QR payment rejected by admin: {payload.notes or 'Verification failed'}",
+                actor_user_id=admin.id,
+            ))
+
+    record_audit_log(
+        db, admin.id, "payment.upi_verify", "payment", str(payment.id),
+        {"decision": decision, "upi_reference": payment.upi_reference, "notes": payload.notes}, request
+    )
+    db.commit()
+    return {"payment_id": payment.id, "status": payment.status, "order_payment_status": order.payment_status if order else None}
+
+
+@router.get("/admin/refunds")
+def admin_list_refunds(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("orders:manage")),
+):
+    refunds = db.execute(select(Refund).order_by(Refund.id.desc())).scalars().all()
+    results = []
+    for r in refunds:
+        order = db.get(Order, r.order_id)
+        results.append({
+            "id": r.id,
+            "order_id": r.order_id,
+            "order_number": order.order_number if order else None,
+            "amount": float(r.amount),
+            "reason": r.reason,
+            "status": r.status,
+            "provider_refund_id": r.provider_refund_id,
+            "created_at": r.created_at,
+        })
+    return {"refunds": results}
+
+
+class RefundProcessRequest(BaseModel):
+    decision: str  # process | reject
+
+
+@router.post("/admin/refunds/{refund_id}/process")
+def admin_process_refund(
+    refund_id: int,
+    payload: RefundProcessRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("orders:manage")),
+):
+    ref = db.get(Refund, refund_id)
+    if not ref:
+        raise HTTPException(status_code=404, detail="Refund record not found.")
+    if ref.status in ("processed", "rejected"):
+        raise HTTPException(status_code=409, detail=f"Refund already finalized in '{ref.status}' status.")
+
+    decision = payload.decision.lower().strip()
+    if decision not in ("process", "reject"):
+        raise HTTPException(status_code=400, detail="Decision must be 'process' or 'reject'.")
+
+    order = db.get(Order, ref.order_id)
+    if decision == "process":
+        ref.status = "processed"
+        ref.provider_refund_id = f"rfnd_{secrets.token_hex(6)}"
+        if order:
+            order.order_status = "refunded"
+            order.payment_status = "refunded"
+            db.add(OrderStatusHistory(
+                order_id=order.id,
+                status="refunded",
+                note=f"Refund ₹{ref.amount} processed ({ref.provider_refund_id})",
+                actor_user_id=admin.id,
+            ))
+    else:
+        ref.status = "rejected"
+
+    record_audit_log(db, admin.id, "refund.process", "refund", str(ref.id), {"decision": decision}, request)
+    db.commit()
+    return {"id": ref.id, "status": ref.status, "provider_refund_id": ref.provider_refund_id}

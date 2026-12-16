@@ -145,12 +145,16 @@ class Payment(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="RESTRICT"), nullable=False, index=True)
-    provider: Mapped[str] = mapped_column(String(32), nullable=False)  # razorpay | cashfree | cod
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)  # razorpay | upi_qr | cashfree | cod
     provider_order_id: Mapped[Optional[str]] = mapped_column(String(128), unique=True, nullable=True, index=True)
     provider_payment_id: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    upi_reference: Mapped[Optional[str]] = mapped_column(String(128), nullable=True, index=True)
+    verification_notes: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    verified_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     currency: Mapped[str] = mapped_column(String(8), default="INR", nullable=False)
-    status: Mapped[str] = mapped_column(String(32), default="created", nullable=False)  # created, authorized, captured, failed, refunded
+    status: Mapped[str] = mapped_column(String(32), default="created", nullable=False)  # created, pending_verification, authorized, captured, failed, rejected, refunded
     method: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     raw_response: Mapped[dict] = mapped_column(JSON, default=dict)
 

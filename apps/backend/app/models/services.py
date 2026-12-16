@@ -22,9 +22,12 @@ class PrintingPriceRule(Base, TimestampMixin):
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     color_mode: Mapped[str] = mapped_column(String(16), nullable=False)  # bw | color
-    paper_size: Mapped[str] = mapped_column(String(16), nullable=False)  # A4 | A3
+    paper_size: Mapped[str] = mapped_column(String(16), nullable=False)  # A4 | A3 | Aadhaar | Custom
     sided: Mapped[str] = mapped_column(String(16), nullable=False)       # single | double
     paper_type: Mapped[str] = mapped_column(String(32), default="standard_75gsm", nullable=False)
+    pricing_basis: Mapped[str] = mapped_column(String(32), default="per_page", nullable=False)  # per_page | per_sheet | per_job | per_item | starting_price
+    service_name: Mapped[Optional[str]] = mapped_column(String(150), nullable=True)
+    requires_business_confirmation: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     price_per_page: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
     binding_price: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("30.00"), nullable=False)
     lamination_price_per_page: Mapped[Decimal] = mapped_column(Numeric(10, 2), default=Decimal("15.00"), nullable=False)

@@ -201,10 +201,41 @@ export default function PrintingPage() {
               )}
             </div>
             {quote && (
-              <div className="p-3 rounded-xl bg-blue-50 text-sm font-semibold text-brand-navy">
-                {quote.requires_manual_quote
-                  ? "This configuration requires a manual staff quotation after review."
-                  : `Estimated Quote: ₹${quote.quoted_amount}`}
+              <div className="p-4 rounded-xl bg-blue-50/80 border border-blue-200 text-sm text-brand-navy space-y-2">
+                {quote.requires_manual_quote ? (
+                  <p className="font-semibold">This configuration requires a manual staff quotation after review.</p>
+                ) : (
+                  <>
+                    <div className="font-bold text-base flex justify-between">
+                      <span>Transparent Quotation</span>
+                      <span className="text-brand-primary">₹{quote.quoted_amount}</span>
+                    </div>
+                    {quote.breakdown && (
+                      <div className="text-xs text-brand-muted space-y-1 border-t border-blue-200 pt-2">
+                        <div className="flex justify-between">
+                          <span>Service ({quote.breakdown.pricing_basis?.replace("_", " ")})</span>
+                          <span>{quote.breakdown.printing_type}</span>
+                        </div>
+                        <div className="flex justify-between">
+                          <span>Pages × Copies ({quote.breakdown.page_count} × {quote.breakdown.copies})</span>
+                          <span>₹{quote.breakdown.base_printing_charge}</span>
+                        </div>
+                        {quote.breakdown.binding_charge > 0 && (
+                          <div className="flex justify-between">
+                            <span>Binding Charges</span>
+                            <span>₹{quote.breakdown.binding_charge}</span>
+                          </div>
+                        )}
+                        {quote.breakdown.lamination_charge > 0 && (
+                          <div className="flex justify-between">
+                            <span>Lamination Charges</span>
+                            <span>₹{quote.breakdown.lamination_charge}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </>
+                )}
               </div>
             )}
           </Card>

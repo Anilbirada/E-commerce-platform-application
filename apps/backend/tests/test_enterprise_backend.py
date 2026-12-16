@@ -438,14 +438,27 @@ def test_security_negative_inputs_and_lockout(client: TestClient):
     )
     assert bad_file.status_code == 400
 
-    # Invalid payment signature -> 400
+    # Duplicate payment creation on already-paid order -> 400
     orders = client.get("/api/v1/orders", headers={"Authorization": f"Bearer {token_a}"}).json()["orders"]
-    oid = orders[0]["id"]
-    pg = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": oid, "provider": "razorpay"}).json()
+    paid_oid = orders[0]["id"]
+    dup_pg = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": paid_oid, "provider": "razorpay"})
+    assert dup_pg.status_code == 400
+
+    # Create fresh pending order & test invalid payment signature -> 400
+    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_a}"}, json={"product_id": prods[0]["id"], "quantity": 1})
+    chk_new = client.post(
+        "/api/v1/checkout",
+        headers={"Authorization": f"Bearer {token_a}"},
+        json={"idempotency_key": f"neg-sig-{secrets.token_hex(6)}", "fulfilment_type": "store_pickup", "payment_method": "razorpay"},
+    )
+    assert chk_new.status_code == 201
+    new_oid = chk_new.json()["order_id"]
+    pg = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": new_oid, "provider": "razorpay"}).json()
     bad_sig = client.post(
         "/api/v1/payments/verify",
         headers={"Authorization": f"Bearer {token_a}"},
-        json={"order_id": oid, "provider_order_id": pg["provider_order_id"], "provider_payment_id": "pay_bad", "provider_signature": "tampered"},
+        json={"order_id": new_oid, "provider_order_id": pg["provider_order_id"], "provider_payment_id": "pay_bad", "provider_signature": "tampered"},
     )
     assert bad_sig.status_code == 400
 
@@ -505,3 +518,83 @@ def test_coupons_refunds_delivery_b2b_and_image_dashboard(client: TestClient):
     img_id = up.json()["id"]
     dl = client.delete(f"/api/v1/catalogue-manager/images/{img_id}", headers=admin_headers)
     assert dl.status_code == 200
+
+
+def test_adhya_settings_upi_qr_printing_rules_and_customer_classification(client: TestClient):
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    token_a = _login(client, "cust_a@example.com", "Password123!")
+    cust_headers = {"Authorization": f"Bearer {token_a}"}
+
+    # 1. Authoritative Business Settings & Local Store PIN 560105
+    pub_settings = client.get("/api/v1/settings").json()
+    assert pub_settings["legal_business_name"] == "ADHYA FANCY GENERAL STORE"
+    assert pub_settings["business_email"] == "Adhyafancygeneralstore@gmail.com"
+    assert pub_settings["upi_qr_image_url"] == "/images/adhya-upi-qr.jpg"
+    assert "560105" in pub_settings["physical_address"]
+
+    pin_560105 = client.get("/api/v1/delivery/check/560105")
+    assert pin_560105.status_code == 200 and pin_560105.json()["serviceable"] is True
+
+    # 2. Printing Price Rules (B&W ₹2/₹4, Colour ₹10/₹20, transparent breakdown, Admin update)
+    q_bw_double = client.post(
+        "/api/v1/printing/quote",
+        json={"color_mode": "bw", "paper_size": "A4", "sided": "double", "page_count": 5, "copies": 2},
+    ).json()
+    assert q_bw_double["requires_manual_quote"] is False
+    assert q_bw_double["quoted_amount"] == 40.0  # 5 * 2 * 4.00
+    assert q_bw_double["breakdown"]["pricing_basis"] == "per_page"
+
+    rules_res = client.get("/api/v1/printing/admin/price-rules", headers=admin_headers)
+    assert rules_res.status_code == 200
+    assert len(rules_res.json()["price_rules"]) >= 6
+
+    # 3. UPI QR Payment Flow: Submit UTR -> Pending Verification (NOT auto-confirmed) -> Admin Verify
+    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    client.post("/api/v1/cart/items", headers=cust_headers, json={"product_id": prods[0]["id"], "quantity": 1})
+    chk = client.post(
+        "/api/v1/checkout",
+        headers=cust_headers,
+        json={"idempotency_key": f"upi-qr-{secrets.token_hex(6)}", "fulfilment_type": "store_pickup", "payment_method": "upi_qr"},
+    )
+    assert chk.status_code == 201
+    upi_oid = chk.json()["order_id"]
+
+    upi_sub = client.post(
+        "/api/v1/payments/upi-qr/submit",
+        headers=cust_headers,
+        json={"order_id": upi_oid, "upi_reference": "UTR429912345678"},
+    )
+    assert upi_sub.status_code == 200
+    assert upi_sub.json()["payment_status"] == "pending_verification"
+    assert upi_sub.json()["order_status"] == "pending"  # Never auto-confirmed!
+    payment_id = upi_sub.json()["payment_id"]
+
+    # Admin verifies UPI payment
+    verify_res = client.post(
+        f"/api/v1/admin/payments/{payment_id}/verify-upi",
+        headers=admin_headers,
+        json={"decision": "approve", "notes": "Verified in SBI merchant statement"},
+    )
+    assert verify_res.status_code == 200
+    assert verify_res.json()["status"] == "captured"
+    assert verify_res.json()["order_payment_status"] == "paid"
+
+    # Duplicate verification must be rejected (409)
+    dup_verify = client.post(
+        f"/api/v1/admin/payments/{payment_id}/verify-upi",
+        headers=admin_headers,
+        json={"decision": "approve"},
+    )
+    assert dup_verify.status_code == 409
+
+    # 4. Customer Directory & Wholesale Classification
+    custs = client.get("/api/v1/admin/customers", headers=admin_headers).json()["customers"]
+    assert len(custs) >= 1
+    cust_id = custs[0]["id"]
+    cls_res = client.patch(
+        f"/api/v1/admin/customers/{cust_id}/classification",
+        headers=admin_headers,
+        json={"customer_type": "wholesale"},
+    )
+    assert cls_res.status_code == 200 and cls_res.json()["customer_type"] == "wholesale"

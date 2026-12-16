@@ -12,7 +12,7 @@ from app.core.security import hash_password
 from app.models.auth import AuditLog, Role, User, UserRole
 from app.models.b2b_support import BulkQuotationRequest, Notification, SupportTicket
 from app.models.catalogue import Product
-from app.models.commerce import Order
+from app.models.commerce import Order, Payment
 from app.models.inventory import Inventory
 from app.models.services import CustomizationProject, PrintingOrder
 from app.models.settings import BusinessSetting
@@ -39,9 +39,17 @@ def get_admin_dashboard(
     monthly_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.created_at >= month_start, Order.order_status != "cancelled")).scalar() or 0
 
     total_orders = db.execute(select(func.count(Order.id))).scalar() or 0
+    todays_orders = db.execute(select(func.count(Order.id)).where(Order.created_at >= today_start)).scalar() or 0
+    retail_orders = db.execute(select(func.count(Order.id)).where(Order.order_type == "b2c")).scalar() or 0
+    wholesale_orders = db.execute(select(func.count(Order.id)).where(Order.order_type == "b2b")).scalar() or 0
     pending_orders = db.execute(select(func.count(Order.id)).where(Order.order_status.in_(["pending", "confirmed", "processing"]))).scalar() or 0
     completed_orders = db.execute(select(func.count(Order.id)).where(Order.order_status == "delivered")).scalar() or 0
     cancelled_orders = db.execute(select(func.count(Order.id)).where(Order.order_status == "cancelled")).scalar() or 0
+
+    retail_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.order_type == "b2c", Order.order_status != "cancelled")).scalar() or 0
+    wholesale_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.order_type == "b2b", Order.order_status != "cancelled")).scalar() or 0
+    printing_revenue = db.execute(select(func.coalesce(func.sum(PrintingOrder.quoted_amount), 0)).where(PrintingOrder.status != "rejected")).scalar() or 0
+    pending_payments = db.execute(select(func.count(Payment.id)).where(Payment.status.in_(["pending_verification", "created"]))).scalar() or 0
 
     total_customers = db.execute(select(func.count(User.id)).where(User.is_staff == False)).scalar() or 0
     total_products = db.execute(select(func.count(Product.id)).where(Product.status == "active")).scalar() or 0
@@ -59,12 +67,21 @@ def get_admin_dashboard(
             "today": float(today_revenue),
             "weekly": float(weekly_revenue),
             "monthly": float(monthly_revenue),
+            "retail": float(retail_revenue),
+            "wholesale": float(wholesale_revenue),
+            "printing": float(printing_revenue),
         },
         "orders": {
             "total": total_orders,
+            "today": todays_orders,
+            "retail": retail_orders,
+            "wholesale": wholesale_orders,
             "pending": pending_orders,
             "completed": completed_orders,
             "cancelled": cancelled_orders,
+        },
+        "payments": {
+            "pending_verification": pending_payments,
         },
         "catalogue": {
             "total_products": total_products,
@@ -134,6 +151,62 @@ def create_staff_user(
     record_audit_log(db, admin.id, "staff.create", "user", str(user.id), {"roles": payload.role_names}, request)
     db.commit()
     return {"id": user.id, "email": user.email, "roles": payload.role_names}
+
+
+class CustomerClassificationUpdate(BaseModel):
+    customer_type: str  # individual | wholesale | business
+    is_active: Optional[bool] = None
+
+
+@router.get("/admin/customers")
+def admin_list_customers(
+    customer_type: Optional[str] = None,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("customers:view")),
+):
+    stmt = select(User).where(User.is_staff == False).order_by(User.id.desc())
+    if customer_type:
+        stmt = stmt.where(User.customer_type == customer_type)
+    users = db.execute(stmt).scalars().all()
+    results = []
+    for u in users:
+        order_count = db.execute(select(func.count(Order.id)).where(Order.user_id == u.id)).scalar() or 0
+        total_spent = db.execute(
+            select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.user_id == u.id, Order.order_status != "cancelled")
+        ).scalar() or 0
+        results.append({
+            "id": u.id,
+            "full_name": u.full_name,
+            "email": u.email,
+            "mobile": u.mobile,
+            "customer_type": u.customer_type,
+            "is_active": u.is_active,
+            "order_count": order_count,
+            "total_spent": float(total_spent),
+            "created_at": u.created_at,
+        })
+    return {"customers": results}
+
+
+@router.patch("/admin/customers/{user_id}/classification")
+def admin_update_customer_classification(
+    user_id: int,
+    payload: CustomerClassificationUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("customers:manage")),
+):
+    if payload.customer_type not in ("individual", "wholesale", "business"):
+        raise HTTPException(status_code=400, detail="customer_type must be individual, wholesale, or business.")
+    cust = db.get(User, user_id)
+    if not cust or cust.is_staff:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+    cust.customer_type = payload.customer_type
+    if payload.is_active is not None:
+        cust.is_active = payload.is_active
+    record_audit_log(db, admin.id, "customer.classify", "user", str(cust.id), payload.model_dump(), request)
+    db.commit()
+    return {"id": cust.id, "customer_type": cust.customer_type, "is_active": cust.is_active}
 
 
 @router.get("/admin/audit-logs")

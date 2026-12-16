@@ -21,10 +21,13 @@ export function Footer() {
       ? settings.store_display_name
       : "Adhya Fancy & General Store";
 
-  const address = cleanField(settings?.physical_address, "Local Retail Flagship Store & Online Fulfilment");
-  const phone = cleanField(settings?.contact_number, "Customer Support Portal");
-  const whatsapp = cleanField(settings?.whatsapp_number, "Available on Storefront");
-  const email = cleanField(settings?.business_email, "support@rsrtechnologies.local");
+  const address = cleanField(
+    settings?.physical_address,
+    "#108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105"
+  );
+  const phone = cleanField(settings?.contact_number, "7676997703, 6361076303");
+  const whatsapp = cleanField(settings?.whatsapp_number, "7676997703");
+  const email = cleanField(settings?.business_email, "Adhyafancygeneralstore@gmail.com");
 
   return (
     <footer className="bg-brand-navy text-slate-300 pt-12 pb-24 md:pb-12 mt-16">
@@ -45,9 +48,9 @@ export function Footer() {
           <h4 className="text-white font-semibold text-sm mb-3">Shop &amp; Services</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/products" className="hover:text-white">All Products</Link></li>
-            <li><Link href="/printing" className="hover:text-white">Online Xerox &amp; Printing</Link></li>
-            <li><Link href="/customization" className="hover:text-white">Customized Gift Studio</Link></li>
-            <li><Link href="/b2b" className="hover:text-white">B2B &amp; Corporate Bulk Orders</Link></li>
+            <li><Link href="/printing" className="hover:text-white">Printing Services</Link></li>
+            <li><Link href="/customization" className="hover:text-white">Customized Gifts</Link></li>
+            <li><Link href="/wholesale" className="hover:text-white">Wholesale &amp; Bulk Orders</Link></li>
           </ul>
         </div>
 
@@ -55,9 +58,9 @@ export function Footer() {
           <h4 className="text-white font-semibold text-sm mb-3">Customer Care</h4>
           <ul className="space-y-2 text-sm">
             <li><Link href="/account" className="hover:text-white">My Account &amp; Orders</Link></li>
+            <li><Link href="/wishlist" className="hover:text-white">Wishlist</Link></li>
             <li><Link href="/cart" className="hover:text-white">Shopping Cart</Link></li>
-            <li><Link href="/checkout" className="hover:text-white">Checkout &amp; Store Pickup</Link></li>
-            <li><Link href="/auth" className="hover:text-white">Sign In / Register</Link></li>
+            <li><Link href="/contact" className="hover:text-white">Contact Store</Link></li>
           </ul>
         </div>
 

@@ -65,6 +65,35 @@ def _ensure_catalogue_columns() -> None:
                 if col not in existing_img_cols:
                     conn.execute(text(sql))
 
+    extra_alters = {
+        "users": {
+            "customer_type": "ALTER TABLE users ADD COLUMN customer_type VARCHAR(32) DEFAULT 'individual' NOT NULL",
+        },
+        "business_settings": {
+            "upi_qr_image_url": "ALTER TABLE business_settings ADD COLUMN upi_qr_image_url VARCHAR(500)",
+            "upi_payment_instructions": "ALTER TABLE business_settings ADD COLUMN upi_payment_instructions TEXT",
+        },
+        "payments": {
+            "upi_reference": "ALTER TABLE payments ADD COLUMN upi_reference VARCHAR(128)",
+            "verification_notes": "ALTER TABLE payments ADD COLUMN verification_notes TEXT",
+            "verified_by_id": "ALTER TABLE payments ADD COLUMN verified_by_id INTEGER",
+            "verified_at": "ALTER TABLE payments ADD COLUMN verified_at TIMESTAMP",
+        },
+        "printing_price_rules": {
+            "pricing_basis": "ALTER TABLE printing_price_rules ADD COLUMN pricing_basis VARCHAR(32) DEFAULT 'per_page' NOT NULL",
+            "service_name": "ALTER TABLE printing_price_rules ADD COLUMN service_name VARCHAR(150)",
+            "requires_business_confirmation": "ALTER TABLE printing_price_rules ADD COLUMN requires_business_confirmation BOOLEAN DEFAULT FALSE NOT NULL",
+        },
+    }
+    table_names = set(inspector.get_table_names())
+    for tbl, cols_map in extra_alters.items():
+        if tbl in table_names:
+            existing = {c["name"] for c in inspector.get_columns(tbl)}
+            with engine.begin() as conn:
+                for col, sql in cols_map.items():
+                    if col not in existing:
+                        conn.execute(text(sql))
+
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):

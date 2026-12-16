@@ -49,8 +49,11 @@ def _get_or_create_cart(db: Session, user: Optional[User], guest_token: Optional
 def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_code: Optional[str] = None, fulfilment_type: str = "home_delivery") -> dict:
     is_approved_b2b = False
     if user:
-        bp = db.execute(select(BusinessProfile).where(BusinessProfile.user_id == user.id, BusinessProfile.is_approved == True)).scalar_one_or_none()
-        is_approved_b2b = bp is not None
+        if getattr(user, "customer_type", "individual") in ("wholesale", "business"):
+            is_approved_b2b = True
+        else:
+            bp = db.execute(select(BusinessProfile).where(BusinessProfile.user_id == user.id, BusinessProfile.is_approved == True)).scalar_one_or_none()
+            is_approved_b2b = bp is not None
 
     active_items = []
     saved_items = []
@@ -323,7 +326,7 @@ def create_coupon(
 class CheckoutRequest(BaseModel):
     idempotency_key: str = Field(min_length=8, max_length=128)
     fulfilment_type: str = Field(default="home_delivery", pattern="^(home_delivery|store_pickup)$")
-    payment_method: str = Field(default="cod", pattern="^(cod|razorpay|cashfree|upi|card|netbanking|wallet)$")
+    payment_method: str = Field(default="cod", pattern="^(cod|razorpay|upi_qr|cashfree|upi|card|netbanking|wallet)$")
     shipping_address: dict = Field(default_factory=dict)
     billing_address: dict = Field(default_factory=dict)
     guest_email: Optional[str] = None

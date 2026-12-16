@@ -99,14 +99,20 @@ export function Navbar() {
               Welcome to <strong className="text-amber-300">{storeName}</strong> — Physical Shop &amp; Online Shopping (INR ₹)
             </span>
             <div className="hidden lg:flex items-center gap-5 shrink-0 font-medium">
+              <Link href="/" className="hover:text-amber-300 flex items-center gap-1.5 transition-colors">
+                <Home className="w-3.5 h-3.5" /> Home
+              </Link>
               <Link href="/printing" className="hover:text-amber-300 flex items-center gap-1.5 transition-colors">
-                <Printer className="w-3.5 h-3.5" /> Online Xerox &amp; Printing
+                <Printer className="w-3.5 h-3.5" /> Printing Services
               </Link>
               <Link href="/customization" className="hover:text-amber-300 flex items-center gap-1.5 transition-colors">
-                <Palette className="w-3.5 h-3.5" /> Gift Design Studio
+                <Palette className="w-3.5 h-3.5" /> Customized Gifts
               </Link>
-              <Link href="/b2b" className="hover:text-amber-300 flex items-center gap-1.5 transition-colors">
-                <Building2 className="w-3.5 h-3.5" /> B2B &amp; Bulk Orders
+              <Link href="/wholesale" className="hover:text-amber-300 flex items-center gap-1.5 transition-colors">
+                <Building2 className="w-3.5 h-3.5" /> Wholesale
+              </Link>
+              <Link href="/contact" className="hover:text-amber-300 transition-colors">
+                Contact
               </Link>
               {user?.is_staff && (
                 <Link href="/admin" className="text-amber-300 font-bold flex items-center gap-1.5">
@@ -235,7 +241,7 @@ export function Navbar() {
             </Link>
 
             <Link
-              href="/account?tab=wishlist"
+              href="/wishlist"
               aria-label="Wishlist"
               className="hidden sm:flex items-center justify-center w-11 h-11 rounded-2xl hover:bg-pink-50 text-brand-navy hover:text-pink-600 transition-colors"
             >

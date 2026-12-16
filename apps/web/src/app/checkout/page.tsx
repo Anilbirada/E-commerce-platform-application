@@ -3,16 +3,16 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { CheckCircle2, CreditCard, Store, Truck } from "lucide-react";
+import { CheckCircle2, Clock, CreditCard, QrCode, Store, Truck } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
-import { Button, Card, LoadingState } from "@/components/ui/DesignSystem";
+import { Badge, Button, Card, LoadingState } from "@/components/ui/DesignSystem";
 
 export default function CheckoutPage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
   const [fulfilmentType, setFulfilmentType] = useState<"home_delivery" | "store_pickup">("home_delivery");
-  const [paymentMethod, setPaymentMethod] = useState("cod");
+  const [paymentMethod, setPaymentMethod] = useState<"upi_qr" | "cod">("upi_qr");
   const [guestEmail, setGuestEmail] = useState("");
   const [guestPhone, setGuestPhone] = useState("");
   const [address, setAddress] = useState({
@@ -27,11 +27,21 @@ export default function CheckoutPage() {
   const [error, setError] = useState("");
   const [pinStatus, setPinStatus] = useState<any>(null);
   const [pinChecking, setPinChecking] = useState(false);
+
+  const [pendingOrder, setPendingOrder] = useState<any>(null);
+  const [upiStep, setUpiStep] = useState(false);
+  const [upiRef, setUpiRef] = useState("");
+  const [upiSubmitting, setUpiSubmitting] = useState(false);
   const [confirmedOrder, setConfirmedOrder] = useState<any>(null);
 
   const { data: cart, isLoading } = useQuery({
     queryKey: ["cart"],
     queryFn: () => apiFetch("/cart"),
+  });
+
+  const { data: settings } = useQuery({
+    queryKey: ["public-settings"],
+    queryFn: () => apiFetch("/settings"),
   });
 
   const validatePinCode = async (rawPin: string) => {
@@ -77,7 +87,7 @@ export default function CheckoutPage() {
     setSubmitting(true);
     try {
       const idempotency_key = `web-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const res = await apiFetch("/checkout", {
+      const orderRes = await apiFetch("/checkout", {
         method: "POST",
         body: JSON.stringify({
           idempotency_key,
@@ -88,8 +98,18 @@ export default function CheckoutPage() {
           guest_phone: !user ? guestPhone : undefined,
         }),
       });
-      setConfirmedOrder(res);
       qc.invalidateQueries({ queryKey: ["cart"] });
+
+      if (paymentMethod === "cod") {
+        setConfirmedOrder(orderRes);
+        return;
+      }
+
+      if (paymentMethod === "upi_qr") {
+        setPendingOrder(orderRes);
+        setUpiStep(true);
+        return;
+      }
     } catch (err: any) {
       setError(err.message || "Checkout failed.");
     } finally {
@@ -97,24 +117,126 @@ export default function CheckoutPage() {
     }
   };
 
+  const handleSubmitUpiReference = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!pendingOrder) return;
+    setError("");
+    setUpiSubmitting(true);
+    try {
+      const res = await apiFetch("/payments/upi-qr/submit", {
+        method: "POST",
+        body: JSON.stringify({
+          order_id: pendingOrder.order_id,
+          upi_reference: upiRef.trim(),
+        }),
+      });
+      setUpiStep(false);
+      setConfirmedOrder({
+        ...pendingOrder,
+        payment_status: res.payment_status,
+        order_status: res.order_status,
+        upi_reference: res.upi_reference,
+      });
+    } catch (err: any) {
+      setError(err.message || "Failed to submit UPI reference.");
+    } finally {
+      setUpiSubmitting(false);
+    }
+  };
+
   if (isLoading) return <LoadingState label="Preparing checkout..." />;
 
   if (confirmedOrder) {
+    const isPendingVerification = confirmedOrder.payment_status === "pending_verification";
     return (
       <div className="max-w-xl mx-auto px-4 py-14">
         <Card className="p-8 text-center space-y-4">
-          <CheckCircle2 className="w-14 h-14 text-brand-success mx-auto" />
-          <h1 className="text-2xl font-bold text-brand-navy">Order Confirmed!</h1>
+          {isPendingVerification ? (
+            <Clock className="w-14 h-14 text-amber-500 mx-auto" />
+          ) : (
+            <CheckCircle2 className="w-14 h-14 text-brand-success mx-auto" />
+          )}
+          <h1 className="text-2xl font-bold text-brand-navy">
+            {isPendingVerification ? "Payment Submitted for Verification" : "Order Placed!"}
+          </h1>
           <p className="text-sm text-brand-muted">
             Order Number: <strong className="text-brand-navy">{confirmedOrder.order_number}</strong>
           </p>
           <p className="text-sm text-brand-muted">
-            Total Payable: <strong>₹{Number(confirmedOrder.total_amount).toLocaleString("en-IN")}</strong> • Status: {confirmedOrder.order_status}
+            Payable Amount: <strong>₹{Number(confirmedOrder.total_amount).toLocaleString("en-IN")}</strong> •{" "}
+            Order Status: <Badge tone={isPendingVerification ? "amber" : "green"}>{confirmedOrder.order_status}</Badge>
           </p>
+          {isPendingVerification && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Your UPI reference (<strong>{confirmedOrder.upi_reference}</strong>) has been recorded. Your order will be confirmed once the store verifies the payment against bank/merchant records.
+            </div>
+          )}
           <div className="pt-4 flex justify-center gap-3">
             <Link href="/account"><Button>Track My Order</Button></Link>
             <Link href="/products"><Button variant="outline">Continue Shopping</Button></Link>
           </div>
+        </Card>
+      </div>
+    );
+  }
+
+  if (upiStep && pendingOrder) {
+    return (
+      <div className="max-w-xl mx-auto px-4 py-10">
+        <Card className="p-6 md:p-8 space-y-5">
+          <div className="flex items-center gap-3">
+            <QrCode className="w-7 h-7 text-brand-primary" />
+            <div>
+              <h1 className="text-xl font-bold text-brand-navy">UPI QR Code Payment</h1>
+              <p className="text-xs text-brand-muted">Order {pendingOrder.order_number}</p>
+            </div>
+          </div>
+
+          {error && <div className="p-3 rounded-xl bg-red-50 text-brand-error text-xs font-medium">{error}</div>}
+
+          <div className="p-4 rounded-2xl bg-blue-50/70 border border-blue-200 flex items-center justify-between">
+            <span className="text-sm font-medium text-brand-navy">Exact Payable Amount</span>
+            <span className="text-2xl font-extrabold text-brand-primary">
+              ₹{Number(pendingOrder.total_amount).toLocaleString("en-IN")}
+            </span>
+          </div>
+
+          {settings?.upi_qr_image_url ? (
+            <div className="flex flex-col items-center p-4 bg-white border border-slate-200 rounded-2xl">
+              <img
+                src={settings.upi_qr_image_url}
+                alt="Adhya Fancy General Store UPI QR Code"
+                className="w-64 h-64 object-contain"
+              />
+              <p className="text-xs text-brand-muted mt-2 text-center">
+                {settings.upi_payment_instructions ||
+                  "Scan with GPay, PhonePe, Paytm, or BHIM and pay the exact amount above."}
+              </p>
+            </div>
+          ) : (
+            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Store UPI QR image has not been uploaded in Admin Settings yet. Please upload the official QR in Admin → Settings or contact the store at {settings?.contact_number || "7676997703"}.
+            </div>
+          )}
+
+          <form onSubmit={handleSubmitUpiReference} className="space-y-3">
+            <div>
+              <label className="block text-xs font-semibold text-brand-navy mb-1">
+                UPI Transaction / UTR Reference ID *
+              </label>
+              <input
+                required
+                minLength={6}
+                placeholder="Enter 12-digit UTR / UPI Reference Number"
+                value={upiRef}
+                onChange={(e) => setUpiRef(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-sm"
+              />
+            </div>
+            <Button type="submit" size="lg" className="w-full" disabled={upiSubmitting}>
+              {upiSubmitting ? "Submitting Reference..." : "Submit UPI Payment for Verification"}
+            </Button>
+          </form>
         </Card>
       </div>
     );
@@ -158,7 +280,7 @@ export default function CheckoutPage() {
               <Store className="w-5 h-5 text-brand-primary" />
               <div>
                 <div className="font-semibold text-sm">Physical Store Pickup</div>
-                <div className="text-xs text-brand-muted">Zero delivery fee • Collect with code</div>
+                <div className="text-xs text-brand-muted">Zero delivery fee • Collect at Yaranadahalli store</div>
               </div>
             </button>
           </div>
@@ -178,7 +300,7 @@ export default function CheckoutPage() {
                   <input
                     required
                     maxLength={6}
-                    placeholder="6-digit PIN Code (e.g. 560001)"
+                    placeholder="6-digit PIN Code (e.g. 560105)"
                     value={address.pin_code}
                     onChange={(e) => {
                       const val = e.target.value;
@@ -221,20 +343,16 @@ export default function CheckoutPage() {
 
         <Card className="p-5 space-y-3">
           <h2 className="font-semibold text-brand-navy flex items-center gap-2"><CreditCard className="w-4 h-4 text-brand-primary" /> 4. Payment Method</h2>
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-sm">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             {[
-              { id: "cod", label: "Cash on Delivery" },
-              { id: "upi", label: "UPI (GPay / PhonePe)" },
-              { id: "card", label: "Debit / Credit Card" },
-              { id: "netbanking", label: "Net Banking" },
-              { id: "razorpay", label: "Razorpay Checkout" },
-              { id: "cashfree", label: "Cashfree Payments" },
+              { id: "upi_qr", label: "UPI QR Code (Scan & Enter UTR)" },
+              { id: "cod", label: "Cash on Delivery / Pay at Store" },
             ].map((pm) => (
               <button
                 key={pm.id}
                 type="button"
-                onClick={() => setPaymentMethod(pm.id)}
-                className={`p-3 rounded-xl border text-left font-medium ${paymentMethod === pm.id ? "border-brand-primary bg-blue-50 text-brand-primary" : "border-slate-200"}`}
+                onClick={() => setPaymentMethod(pm.id as any)}
+                className={`p-3.5 rounded-xl border text-left font-medium ${paymentMethod === pm.id ? "border-brand-primary bg-blue-50 text-brand-primary" : "border-slate-200"}`}
               >
                 {pm.label}
               </button>
@@ -257,7 +375,7 @@ export default function CheckoutPage() {
             </div>
           </div>
           <Button type="submit" size="lg" className="w-full" disabled={submitting || !cart?.items?.length}>
-            {submitting ? "Placing Order..." : "Confirm & Place Order"}
+            {submitting ? "Processing..." : paymentMethod === "cod" ? "Confirm & Place Order" : "Proceed to Payment"}
           </Button>
         </Card>
       </div>

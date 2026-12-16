@@ -12,9 +12,15 @@ class BusinessSetting(Base, TimestampMixin):
     __tablename__ = "business_settings"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    legal_business_name: Mapped[str] = mapped_column(String(255), default="[TO BE PROVIDED]")
-    store_display_name: Mapped[str] = mapped_column(String(255), default="[CLIENT TO CONFIRM]")
+    legal_business_name: Mapped[str] = mapped_column(String(255), default="ADHYA FANCY GENERAL STORE")
+    store_display_name: Mapped[str] = mapped_column(String(255), default="ADHYA FANCY GENERAL STORE")
     logo_url: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    upi_qr_image_url: Mapped[Optional[str]] = mapped_column(String(500), default="/images/adhya-upi-qr.jpg", nullable=True)
+    upi_payment_instructions: Mapped[Optional[str]] = mapped_column(
+        Text,
+        default="Scan the business UPI QR code using any supported UPI app (GPay, PhonePe, Paytm, BHIM), complete the exact payable amount, and enter your 12-digit UPI UTR / Reference ID below for verification.",
+        nullable=True,
+    )
     brand_colors: Mapped[dict] = mapped_column(
         JSON,
         default=lambda: {
@@ -30,16 +36,19 @@ class BusinessSetting(Base, TimestampMixin):
         },
     )
     store_description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
-    owner_name: Mapped[str] = mapped_column(String(255), default="[TO BE PROVIDED]")
-    contact_number: Mapped[str] = mapped_column(String(32), default="[TO BE PROVIDED]")
-    whatsapp_number: Mapped[str] = mapped_column(String(32), default="[TO BE PROVIDED]")
-    business_email: Mapped[str] = mapped_column(String(255), default="[TO BE PROVIDED]")
+    owner_name: Mapped[str] = mapped_column(String(255), default="ADHYA FANCY GENERAL STORE")
+    contact_number: Mapped[str] = mapped_column(String(64), default="7676997703, 6361076303")
+    whatsapp_number: Mapped[str] = mapped_column(String(32), default="7676997703")
+    business_email: Mapped[str] = mapped_column(String(255), default="Adhyafancygeneralstore@gmail.com")
 
-    physical_address: Mapped[str] = mapped_column(Text, default="[TO BE PROVIDED]")
-    state: Mapped[str] = mapped_column(String(100), default="[TO BE CONFIRMED]")
-    district: Mapped[str] = mapped_column(String(100), default="[TO BE CONFIRMED]")
-    city: Mapped[str] = mapped_column(String(100), default="[TO BE CONFIRMED]")
-    pin_code: Mapped[str] = mapped_column(String(16), default="[TO BE CONFIRMED]")
+    physical_address: Mapped[str] = mapped_column(
+        Text,
+        default="#108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105",
+    )
+    state: Mapped[str] = mapped_column(String(100), default="Karnataka")
+    district: Mapped[str] = mapped_column(String(100), default="Bengaluru Urban")
+    city: Mapped[str] = mapped_column(String(100), default="Yaranadahalli")
+    pin_code: Mapped[str] = mapped_column(String(16), default="560105")
 
     gstin: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     registration_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

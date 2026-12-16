@@ -33,9 +33,9 @@ class QuoteCalcRequest(BaseModel):
     lamination: bool = False
 
 
-def _calculate_print_quote(db: Session, req: QuoteCalcRequest) -> tuple[bool, Optional[Decimal]]:
+def _calculate_print_quote_detailed(db: Session, req: QuoteCalcRequest) -> dict:
     if not req.page_count or req.page_count <= 0:
-        return True, None
+        return {"requires_manual_quote": True, "quoted_amount": None, "breakdown": None}
     rule = db.execute(
         select(PrintingPriceRule).where(
             PrintingPriceRule.color_mode == req.color_mode,
@@ -44,16 +44,40 @@ def _calculate_print_quote(db: Session, req: QuoteCalcRequest) -> tuple[bool, Op
             PrintingPriceRule.is_active == True,
         )
     ).scalar_one_or_none()
-    if not rule:
-        return True, None
+    if not rule or rule.requires_business_confirmation:
+        return {"requires_manual_quote": True, "quoted_amount": None, "breakdown": None}
 
     total_pages = req.page_count * req.copies
-    total = rule.price_per_page * total_pages
+    base_charge = (rule.price_per_page * total_pages).quantize(Decimal("0.01"))
+    binding_charge = Decimal("0.00")
     if req.binding_type in ("spiral", "comb"):
-        total += rule.binding_price * req.copies
+        binding_charge = (rule.binding_price * req.copies).quantize(Decimal("0.01"))
+    lamination_charge = Decimal("0.00")
     if req.lamination:
-        total += rule.lamination_price_per_page * total_pages
-    return False, total.quantize(Decimal("0.01"))
+        lamination_charge = (rule.lamination_price_per_page * total_pages).quantize(Decimal("0.01"))
+    total = (base_charge + binding_charge + lamination_charge).quantize(Decimal("0.01"))
+    return {
+        "requires_manual_quote": False,
+        "quoted_amount": total,
+        "breakdown": {
+            "printing_type": rule.service_name or f"{req.color_mode.upper()} {req.paper_size} ({req.sided}-sided)",
+            "pricing_basis": rule.pricing_basis,
+            "unit_price": float(rule.price_per_page),
+            "page_count": req.page_count,
+            "copies": req.copies,
+            "sided": req.sided,
+            "paper_size": req.paper_size,
+            "base_printing_charge": float(base_charge),
+            "binding_charge": float(binding_charge),
+            "lamination_charge": float(lamination_charge),
+            "total_amount": float(total),
+        },
+    }
+
+
+def _calculate_print_quote(db: Session, req: QuoteCalcRequest) -> tuple[bool, Optional[Decimal]]:
+    res = _calculate_print_quote_detailed(db, req)
+    return res["requires_manual_quote"], res["quoted_amount"]
 
 
 @router.get("/services")
@@ -65,10 +89,13 @@ def list_printing_services(db: Session = Depends(get_db)):
         "price_rules": [
             {
                 "id": r.id,
+                "service_name": r.service_name,
                 "color_mode": r.color_mode,
                 "paper_size": r.paper_size,
                 "sided": r.sided,
                 "paper_type": r.paper_type,
+                "pricing_basis": r.pricing_basis,
+                "requires_business_confirmation": r.requires_business_confirmation,
                 "price_per_page": float(r.price_per_page),
                 "binding_price": float(r.binding_price),
                 "lamination_price_per_page": float(r.lamination_price_per_page),
@@ -80,10 +107,11 @@ def list_printing_services(db: Session = Depends(get_db)):
 
 @router.post("/quote")
 def calculate_quote(payload: QuoteCalcRequest, db: Session = Depends(get_db)):
-    manual, amount = _calculate_print_quote(db, payload)
+    res = _calculate_print_quote_detailed(db, payload)
     return {
-        "requires_manual_quote": manual,
-        "quoted_amount": float(amount) if amount is not None else None,
+        "requires_manual_quote": res["requires_manual_quote"],
+        "quoted_amount": float(res["quoted_amount"]) if res["quoted_amount"] is not None else None,
+        "breakdown": res["breakdown"],
         "currency": "INR",
     }
 
@@ -255,3 +283,84 @@ def staff_update_printing_order(
     db.add(PrintingJobStatusHistory(printing_order_id=order.id, status=payload.status, note=payload.note, actor_user_id=staff.id))
     db.commit()
     return {"id": order.id, "status": order.status}
+
+
+class PrintingPriceRuleIn(BaseModel):
+    service_name: Optional[str] = None
+    color_mode: str
+    paper_size: str
+    sided: str = "single"
+    paper_type: str = "standard_75gsm"
+    pricing_basis: str = "per_page"
+    requires_business_confirmation: bool = False
+    price_per_page: Decimal
+    binding_price: Decimal = Decimal("30.00")
+    lamination_price_per_page: Decimal = Decimal("60.00")
+    is_active: bool = True
+
+
+class PrintingPriceRulePatch(BaseModel):
+    service_name: Optional[str] = None
+    pricing_basis: Optional[str] = None
+    requires_business_confirmation: Optional[bool] = None
+    price_per_page: Optional[Decimal] = None
+    binding_price: Optional[Decimal] = None
+    lamination_price_per_page: Optional[Decimal] = None
+    is_active: Optional[bool] = None
+
+
+@router.get("/admin/price-rules")
+def admin_list_price_rules(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("printing:manage")),
+):
+    rules = db.execute(select(PrintingPriceRule).order_by(PrintingPriceRule.id)).scalars().all()
+    return {
+        "price_rules": [
+            {
+                "id": r.id,
+                "service_name": r.service_name,
+                "color_mode": r.color_mode,
+                "paper_size": r.paper_size,
+                "sided": r.sided,
+                "paper_type": r.paper_type,
+                "pricing_basis": r.pricing_basis,
+                "requires_business_confirmation": r.requires_business_confirmation,
+                "price_per_page": float(r.price_per_page),
+                "binding_price": float(r.binding_price),
+                "lamination_price_per_page": float(r.lamination_price_per_page),
+                "is_active": r.is_active,
+            }
+            for r in rules
+        ]
+    }
+
+
+@router.post("/admin/price-rules", status_code=status.HTTP_201_CREATED)
+def admin_create_price_rule(
+    payload: PrintingPriceRuleIn,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("printing:manage")),
+):
+    rule = PrintingPriceRule(**payload.model_dump())
+    db.add(rule)
+    db.commit()
+    db.refresh(rule)
+    return {"id": rule.id, "service_name": rule.service_name}
+
+
+@router.patch("/admin/price-rules/{rule_id}")
+def admin_update_price_rule(
+    rule_id: int,
+    payload: PrintingPriceRulePatch,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("printing:manage")),
+):
+    rule = db.get(PrintingPriceRule, rule_id)
+    if not rule:
+        raise HTTPException(status_code=404, detail="Printing price rule not found.")
+    for k, v in payload.model_dump(exclude_unset=True).items():
+        setattr(rule, k, v)
+    db.commit()
+    db.refresh(rule)
+    return {"id": rule.id, "price_per_page": float(rule.price_per_page), "pricing_basis": rule.pricing_basis}

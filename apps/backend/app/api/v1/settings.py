@@ -1,11 +1,12 @@
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, File, Request, UploadFile
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import record_audit_log, require_roles
+from app.core.storage import ALLOWED_IMAGE_EXTENSIONS, save_uploaded_file
 from app.models.auth import User
 from app.models.settings import BusinessSetting
 
@@ -16,6 +17,8 @@ class BusinessSettingUpdate(BaseModel):
     legal_business_name: Optional[str] = None
     store_display_name: Optional[str] = None
     logo_url: Optional[str] = None
+    upi_qr_image_url: Optional[str] = None
+    upi_payment_instructions: Optional[str] = None
     brand_colors: Optional[Dict[str, str]] = None
     store_description: Optional[str] = None
     owner_name: Optional[str] = None
@@ -55,6 +58,8 @@ def get_public_settings(db: Session = Depends(get_db)):
         "legal_business_name": setting.legal_business_name,
         "store_display_name": setting.store_display_name,
         "logo_url": setting.logo_url,
+        "upi_qr_image_url": setting.upi_qr_image_url,
+        "upi_payment_instructions": setting.upi_payment_instructions,
         "brand_colors": setting.brand_colors,
         "store_description": setting.store_description,
         "contact_number": setting.contact_number,
@@ -101,3 +106,45 @@ def update_business_settings(
     db.commit()
     db.refresh(setting)
     return {"message": "Business settings updated", "updated_fields": list(updates.keys())}
+
+
+@router.post("/upi-qr")
+async def upload_upi_qr(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles("super_admin", "store_owner", "store_manager")),
+):
+    storage_key, _, _ = await save_uploaded_file(
+        file, folder="settings", allowed_extensions=ALLOWED_IMAGE_EXTENSIONS, is_private=False
+    )
+    url = f"/media/public/{storage_key}"
+    setting = db.execute(select(BusinessSetting)).scalar_one_or_none()
+    if not setting:
+        setting = BusinessSetting()
+        db.add(setting)
+    setting.upi_qr_image_url = url
+    record_audit_log(db, admin.id, "settings.upi_qr_upload", "business_settings", str(setting.id), {"url": url}, request)
+    db.commit()
+    return {"upi_qr_image_url": url}
+
+
+@router.post("/logo")
+async def upload_store_logo(
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_roles("super_admin", "store_owner", "store_manager")),
+):
+    storage_key, _, _ = await save_uploaded_file(
+        file, folder="settings", allowed_extensions=ALLOWED_IMAGE_EXTENSIONS, is_private=False
+    )
+    url = f"/media/public/{storage_key}"
+    setting = db.execute(select(BusinessSetting)).scalar_one_or_none()
+    if not setting:
+        setting = BusinessSetting()
+        db.add(setting)
+    setting.logo_url = url
+    record_audit_log(db, admin.id, "settings.logo_upload", "business_settings", str(setting.id), {"url": url}, request)
+    db.commit()
+    return {"logo_url": url}
