@@ -2,16 +2,29 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle } from "lucide-react";
+import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle, Search } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
+import { AdminSidebar, AdminTab } from "@/components/admin/AdminSidebar";
+import { ExecutiveDashboard } from "@/components/admin/ExecutiveDashboard";
+import {
+  OrderItemFulfilmentCard,
+  InvoicesPanel,
+  PricingManagerPanel,
+  CouponsPanel,
+  SuppliersAndBrandsPanel,
+  ReportsAndHealthPanel,
+} from "@/components/admin/EnterpriseModules";
+import { ProductManager } from "@/components/admin/ProductManager";
 
 export default function AdminPortalPage() {
   const qc = useQueryClient();
   const { user } = useAuthStore();
   const { accessToken } = useAuthStore();
-  const [tab, setTab] = useState<"dashboard" | "catalogue" | "products" | "inventory" | "orders" | "payments" | "customers" | "printing" | "delivery" | "settings">("dashboard");
+  const [tab, setTab] = useState<AdminTab>("dashboard");
+  const [period, setPeriod] = useState("30d");
+  const [globalSearch, setGlobalSearch] = useState("");
   const [qrFile, setQrFile] = useState<File | null>(null);
   const [qrMsg, setQrMsg] = useState("");
   const [editingRulePrices, setEditingRulePrices] = useState<Record<number, string>>({});
@@ -42,11 +55,18 @@ export default function AdminPortalPage() {
     business_email: "",
     physical_address: "",
     gstin: "",
+    google_maps_url: "",
   });
 
-  const { data: dash, isLoading, error, refetch } = useQuery({
+  const { data: dash, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["admin-dashboard"],
     queryFn: () => apiFetch("/admin/dashboard"),
+    enabled: !!user?.is_staff,
+  });
+
+  const { data: analyticsData, refetch: refetchAnalytics } = useQuery({
+    queryKey: ["admin-analytics", period],
+    queryFn: () => apiFetch(`/admin/analytics?period=${period}`),
     enabled: !!user?.is_staff,
   });
 
@@ -338,107 +358,84 @@ export default function AdminPortalPage() {
     );
   }
 
+  const istNow = new Date().toLocaleString("en-IN", {
+    timeZone: "Asia/Kolkata",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+
   return (
-    <div className="max-w-7xl mx-auto px-4 py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-brand-navy">Enterprise Admin Portal</h1>
-          <p className="text-xs text-brand-muted">
-            Roles: {user.roles?.join(", ")} • Real-time PostgreSQL Operations
-          </p>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {[
-            { id: "dashboard", label: "Dashboard", icon: BarChart3 },
-            { id: "catalogue", label: "Catalogue Manager", icon: Database },
-            { id: "products", label: "Add Product", icon: Plus },
-            { id: "inventory", label: "Inventory", icon: Boxes },
-            { id: "orders", label: "Orders", icon: ClipboardList },
-            { id: "payments", label: "Payments", icon: CreditCard },
-            { id: "customers", label: "Customers", icon: Users },
-            { id: "printing", label: "Printing", icon: Printer },
-            { id: "delivery", label: "Delivery PINs", icon: MapPin },
-            { id: "settings", label: "Business Settings", icon: Settings },
-          ].map((t) => {
-            const Icon = t.icon;
-            return (
-              <Button
-                key={t.id}
-                size="sm"
-                variant={tab === t.id ? "primary" : "outline"}
-                onClick={() => setTab(t.id as any)}
-              >
-                <Icon className="w-4 h-4" /> {t.label}
-              </Button>
-            );
-          })}
-        </div>
-      </div>
+    <div className="min-h-screen bg-[#F6F8FC] flex">
+      <AdminSidebar activeTab={tab} onSelectTab={setTab} />
 
-      {tab === "dashboard" && (
-        isLoading ? <LoadingState label="Loading analytics..." /> :
-        error ? <ErrorState message={(error as Error).message} onRetry={() => refetch()} /> : (
-          <div className="space-y-6">
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Total Revenue (Today: ₹{Number(dash?.revenue?.today || 0).toLocaleString("en-IN")})</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">₹{Number(dash?.revenue?.total || 0).toLocaleString("en-IN")}</div>
-                <div className="text-xs text-brand-muted mt-1">
-                  Retail: ₹{Number(dash?.revenue?.retail || 0).toLocaleString("en-IN")} • Wholesale: ₹{Number(dash?.revenue?.wholesale || 0).toLocaleString("en-IN")}
-                </div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Total Orders (Today: {dash?.orders?.today || 0})</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.orders?.total || 0}</div>
-                <div className="text-xs text-amber-600 mt-1">
-                  {dash?.orders?.pending || 0} pending • {dash?.orders?.completed || 0} delivered • {dash?.orders?.cancelled || 0} cancelled
-                </div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Customers &amp; Products</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">{dash?.customers?.total || 0} Customers</div>
-                <div className="text-xs text-brand-error mt-1">
-                  {dash?.catalogue?.total_products || 0} products • {dash?.catalogue?.low_stock_products || 0} low stock
-                </div>
-              </Card>
-              <Card className="p-5">
-                <div className="text-xs text-brand-muted">Printing &amp; Pending Payments</div>
-                <div className="text-2xl font-bold text-brand-navy mt-1">
-                  ₹{Number(dash?.revenue?.printing || 0).toLocaleString("en-IN")} Print Rev
-                </div>
-                <div className="text-xs text-amber-600 mt-1">
-                  {dash?.payments?.pending_verification || 0} pending payments • {dash?.services?.printing_jobs || 0} print jobs
-                </div>
-              </Card>
-            </div>
-
-            <Card className="p-5">
-              <h2 className="font-bold text-brand-navy mb-3">Recent Orders</h2>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs text-brand-muted border-b">
-                    <tr>
-                      <th className="py-2">Order #</th>
-                      <th className="py-2">Total</th>
-                      <th className="py-2">Order Status</th>
-                      <th className="py-2">Payment</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {(dash?.recent_orders || []).map((o: any) => (
-                      <tr key={o.id} className="border-b last:border-0">
-                        <td className="py-2.5 font-semibold">{o.order_number}</td>
-                        <td className="py-2.5">₹{o.total_amount}</td>
-                        <td className="py-2.5"><Badge tone="blue">{o.order_status}</Badge></td>
-                        <td className="py-2.5"><Badge tone={o.payment_status === "paid" ? "green" : "amber"}>{o.payment_status}</Badge></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </Card>
+      <div className="flex-1 min-w-0 flex flex-col">
+        <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#102A56] tracking-tight">
+              Good Morning, {user.full_name || "Admin"}
+            </h1>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Welcome to Adhya Fancy General Store Executive Dashboard · {istNow} IST · Roles: {user.roles?.join(", ")}
+            </p>
           </div>
+          <div className="flex items-center gap-3">
+            <div className="relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                value={globalSearch}
+                onChange={(e) => setGlobalSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && globalSearch.trim()) {
+                    setTab("catalogue");
+                  }
+                }}
+                placeholder="Search SKU, order, customer..."
+                className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 bg-[#F6F8FC] text-sm w-56 sm:w-64 focus:outline-none focus:border-[#2563EB]"
+              />
+            </div>
+          </div>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-8 space-y-6 max-w-[1600px] w-full mx-auto">
+
+      {(tab === "dashboard" || tab === "analytics") && (
+        isLoading ? <LoadingState label="Loading executive analytics..." /> :
+        error ? <ErrorState message={(error as Error).message} onRetry={() => refetch()} /> : (
+          <ExecutiveDashboard
+            dash={dash}
+            analytics={analyticsData}
+            period={period}
+            onPeriodChange={setPeriod}
+            onRefresh={() => { refetch(); refetchAnalytics(); }}
+            onNavigate={setTab}
+            isRefreshing={isFetching}
+          />
         )
+      )}
+
+      {tab === "invoices" && <InvoicesPanel />}
+      {tab === "pricing" && <PricingManagerPanel />}
+      {tab === "coupons" && <CouponsPanel />}
+      {(tab === "suppliers" || tab === "brands") && <SuppliersAndBrandsPanel mode={tab} />}
+      {(tab === "reports" || tab === "audit" || tab === "health") && <ReportsAndHealthPanel mode={tab} />}
+      {(tab === "categories" || tab === "customized" || tab === "staff" || tab === "wholesale" || tab === "refunds") && (
+        <Card className="p-6 space-y-2">
+          <h2 className="text-xl font-extrabold text-[#102A56] capitalize">{tab} Management</h2>
+          <p className="text-sm text-slate-600">
+            {tab === "refunds"
+              ? "Manage refund requests and payment reconciliations in the Payments & Refunds section."
+              : tab === "wholesale"
+              ? "Manage wholesale customers and B2B classifications in Customers & Product Pricing."
+              : tab === "categories"
+              ? "All 103 categories & subcategories are active in PostgreSQL. Use PDF & Bulk Import or Products to manage category assignments."
+              : "Use the corresponding operational module or RBAC API endpoints to manage records."}
+          </p>
+          <div className="pt-2 flex gap-2">
+            {tab === "refunds" && <Button size="sm" onClick={() => setTab("payments")}>Open Payments &amp; Refunds</Button>}
+            {tab === "wholesale" && <Button size="sm" onClick={() => setTab("customers")}>Open Customers &amp; B2B</Button>}
+            {tab === "categories" && <Button size="sm" onClick={() => setTab("catalogue")}>Open Catalogue Manager</Button>}
+          </div>
+        </Card>
       )}
 
       {tab === "catalogue" && (
@@ -581,30 +578,7 @@ export default function AdminPortalPage() {
         </div>
       )}
 
-      {tab === "products" && (
-        <Card className="p-6 max-w-2xl space-y-4">
-          <h2 className="font-bold text-lg text-brand-navy">Add New Product</h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input placeholder="Product Name" value={prodForm.name} onChange={(e) => setProdForm({ ...prodForm, name: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="SKU (e.g., STN-PEN-01)" value={prodForm.sku} onChange={(e) => setProdForm({ ...prodForm, sku: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <select value={prodForm.category_id} onChange={(e) => setProdForm({ ...prodForm, category_id: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm">
-              <option value="">Select Category</option>
-              {(catsData?.categories || []).map((c: any) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-            <input type="number" placeholder="MRP (₹)" value={prodForm.mrp} onChange={(e) => setProdForm({ ...prodForm, mrp: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input type="number" placeholder="Selling Price (₹)" value={prodForm.selling_price} onChange={(e) => setProdForm({ ...prodForm, selling_price: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input type="number" placeholder="Wholesale Price (₹)" value={prodForm.wholesale_price} onChange={(e) => setProdForm({ ...prodForm, wholesale_price: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input type="number" placeholder="Initial Stock" value={prodForm.initial_stock} onChange={(e) => setProdForm({ ...prodForm, initial_stock: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-          </div>
-          <Button onClick={() => createProduct.mutate()} disabled={createProduct.isPending}>
-            {createProduct.isPending ? "Saving..." : "Create Product"}
-          </Button>
-          {createProduct.isSuccess && <p className="text-xs text-brand-success font-medium">Product created and stocked!</p>}
-          {createProduct.isError && <p className="text-xs text-brand-error">{(createProduct.error as Error).message}</p>}
-        </Card>
-      )}
+      {tab === "products" && <ProductManager categories={catsData?.categories || []} />}
 
       {tab === "inventory" && (
         <Card className="p-5">
@@ -637,25 +611,40 @@ export default function AdminPortalPage() {
       )}
 
       {tab === "orders" && (
-        <Card className="p-5 space-y-3">
-          <h2 className="font-bold text-brand-navy">Order Management</h2>
-          {(ordersData?.orders || []).map((o: any) => (
-            <div key={o.id} className="p-3 rounded-xl border border-slate-100 flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="font-semibold text-sm">{o.order_number} — ₹{o.total_amount}</div>
-                <div className="text-xs text-brand-muted">Status: {o.order_status} • Payment: {o.payment_status}</div>
+        <Card className="p-6 space-y-4">
+          <h2 className="text-xl font-extrabold text-[#102A56]">Order &amp; Item-Level Fulfilment Management</h2>
+          {(ordersData?.orders || []).length === 0 ? (
+            <p className="text-sm text-slate-500">No orders placed yet.</p>
+          ) : (
+            (ordersData?.orders || []).map((o: any) => (
+              <div key={o.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-bold text-base text-[#102A56]">{o.order_number} — ₹{Number(o.total_amount).toLocaleString("en-IN")}</div>
+                    <div className="text-xs text-slate-500">
+                      Order Status: <strong>{o.order_status}</strong> · Payment: <strong>{o.payment_status}</strong> ({o.payment_method}) · Type: {o.order_type?.toUpperCase()}
+                    </div>
+                  </div>
+                  <select
+                    value={o.order_status}
+                    onChange={(e) => updateOrderStatus.mutate({ id: o.id, order_status: e.target.value })}
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                  >
+                    {["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned"].map((s) => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+                <OrderItemFulfilmentCard
+                  order={o}
+                  onUpdated={() => {
+                    qc.invalidateQueries({ queryKey: ["admin-orders"] });
+                    qc.invalidateQueries({ queryKey: ["admin-dashboard"] });
+                  }}
+                />
               </div>
-              <select
-                value={o.order_status}
-                onChange={(e) => updateOrderStatus.mutate({ id: o.id, order_status: e.target.value })}
-                className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs"
-              >
-                {["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled"].map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </div>
-          ))}
+            ))
+          )}
         </Card>
       )}
 
@@ -908,6 +897,7 @@ export default function AdminPortalPage() {
             <input placeholder="WhatsApp Number" value={bizForm.whatsapp_number} onChange={(e) => setBizForm({ ...bizForm, whatsapp_number: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
             <input placeholder="Business Email" value={bizForm.business_email} onChange={(e) => setBizForm({ ...bizForm, business_email: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
             <input placeholder="GSTIN (Optional)" value={bizForm.gstin} onChange={(e) => setBizForm({ ...bizForm, gstin: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
+            <input placeholder="Google Maps Shop Location URL" value={bizForm.google_maps_url} onChange={(e) => setBizForm({ ...bizForm, google_maps_url: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
             <input placeholder="Physical Shop Address" value={bizForm.physical_address} onChange={(e) => setBizForm({ ...bizForm, physical_address: e.target.value })} className="sm:col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
           </div>
           <Button onClick={() => updateSettings.mutate()} disabled={updateSettings.isPending}>
@@ -932,6 +922,8 @@ export default function AdminPortalPage() {
           </div>
         </Card>
       )}
+        </main>
+      </div>
     </div>
   );
 }

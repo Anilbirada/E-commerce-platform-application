@@ -23,6 +23,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { ProductVisual } from "@/components/ui/ProductVisual";
+import { AnimatedCategoryBar } from "@/components/AnimatedCategoryBar";
 
 export function Navbar() {
   const router = useRouter();
@@ -297,28 +298,7 @@ export function Navbar() {
         )}
 
         {/* Horizontal Category Navigation */}
-        <nav
-          aria-label="Product Categories"
-          className="border-t border-purple-700 bg-gradient-to-r from-purple-900 to-indigo-800 overflow-x-auto no-scrollbar"
-        >
-          <div className="max-w-[1440px] mx-auto px-4 flex items-center gap-5 py-2.5 text-[13.5px] font-semibold text-white whitespace-nowrap">
-            <Link
-              href="/products"
-              className="text-amber-300 font-bold flex items-center gap-1.5 hover:underline"
-            >
-              <LayoutGrid className="w-4 h-4" /> All Products
-            </Link>
-            {categories.map((cat: any) => (
-              <Link
-                key={cat.id}
-                href={`/categories/${cat.slug}`}
-                className="hover:text-amber-300 transition-colors"
-              >
-                {cat.name}
-              </Link>
-            ))}
-          </div>
-        </nav>
+        <AnimatedCategoryBar categories={categories} />
       </header>
 
       {/* Mobile Bottom Navigation */}

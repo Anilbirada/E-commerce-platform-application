@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -33,21 +33,38 @@ def get_admin_dashboard(
     week_start = today_start - timedelta(days=7)
     month_start = today_start - timedelta(days=30)
 
-    total_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.order_status != "cancelled")).scalar() or 0
-    today_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.created_at >= today_start, Order.order_status != "cancelled")).scalar() or 0
-    weekly_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.created_at >= week_start, Order.order_status != "cancelled")).scalar() or 0
-    monthly_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.created_at >= month_start, Order.order_status != "cancelled")).scalar() or 0
+    order_agg = db.execute(
+        select(
+            func.coalesce(func.sum(case((Order.order_status != "cancelled", Order.total_amount), else_=0)), 0).label("total_rev"),
+            func.coalesce(func.sum(case(((Order.created_at >= today_start) & (Order.order_status != "cancelled"), Order.total_amount), else_=0)), 0).label("today_rev"),
+            func.coalesce(func.sum(case(((Order.created_at >= week_start) & (Order.order_status != "cancelled"), Order.total_amount), else_=0)), 0).label("weekly_rev"),
+            func.coalesce(func.sum(case(((Order.created_at >= month_start) & (Order.order_status != "cancelled"), Order.total_amount), else_=0)), 0).label("monthly_rev"),
+            func.coalesce(func.sum(case(((Order.order_type == "b2c") & (Order.order_status != "cancelled"), Order.total_amount), else_=0)), 0).label("retail_rev"),
+            func.coalesce(func.sum(case(((Order.order_type == "b2b") & (Order.order_status != "cancelled"), Order.total_amount), else_=0)), 0).label("wholesale_rev"),
+            func.count(Order.id).label("total_orders"),
+            func.coalesce(func.sum(case((Order.created_at >= today_start, 1), else_=0)), 0).label("todays_orders"),
+            func.coalesce(func.sum(case((Order.order_type == "b2c", 1), else_=0)), 0).label("retail_orders"),
+            func.coalesce(func.sum(case((Order.order_type == "b2b", 1), else_=0)), 0).label("wholesale_orders"),
+            func.coalesce(func.sum(case((Order.order_status.in_(["pending", "confirmed", "processing"]), 1), else_=0)), 0).label("pending_orders"),
+            func.coalesce(func.sum(case((Order.order_status == "delivered", 1), else_=0)), 0).label("completed_orders"),
+            func.coalesce(func.sum(case((Order.order_status == "cancelled", 1), else_=0)), 0).label("cancelled_orders"),
+        )
+    ).one()
 
-    total_orders = db.execute(select(func.count(Order.id))).scalar() or 0
-    todays_orders = db.execute(select(func.count(Order.id)).where(Order.created_at >= today_start)).scalar() or 0
-    retail_orders = db.execute(select(func.count(Order.id)).where(Order.order_type == "b2c")).scalar() or 0
-    wholesale_orders = db.execute(select(func.count(Order.id)).where(Order.order_type == "b2b")).scalar() or 0
-    pending_orders = db.execute(select(func.count(Order.id)).where(Order.order_status.in_(["pending", "confirmed", "processing"]))).scalar() or 0
-    completed_orders = db.execute(select(func.count(Order.id)).where(Order.order_status == "delivered")).scalar() or 0
-    cancelled_orders = db.execute(select(func.count(Order.id)).where(Order.order_status == "cancelled")).scalar() or 0
+    total_revenue = order_agg.total_rev
+    today_revenue = order_agg.today_rev
+    weekly_revenue = order_agg.weekly_rev
+    monthly_revenue = order_agg.monthly_rev
+    retail_revenue = order_agg.retail_rev
+    wholesale_revenue = order_agg.wholesale_rev
+    total_orders = order_agg.total_orders or 0
+    todays_orders = order_agg.todays_orders or 0
+    retail_orders = order_agg.retail_orders or 0
+    wholesale_orders = order_agg.wholesale_orders or 0
+    pending_orders = order_agg.pending_orders or 0
+    completed_orders = order_agg.completed_orders or 0
+    cancelled_orders = order_agg.cancelled_orders or 0
 
-    retail_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.order_type == "b2c", Order.order_status != "cancelled")).scalar() or 0
-    wholesale_revenue = db.execute(select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.order_type == "b2b", Order.order_status != "cancelled")).scalar() or 0
     printing_revenue = db.execute(select(func.coalesce(func.sum(PrintingOrder.quoted_amount), 0)).where(PrintingOrder.status != "rejected")).scalar() or 0
     pending_payments = db.execute(select(func.count(Payment.id)).where(Payment.status.in_(["pending_verification", "created"]))).scalar() or 0
 

@@ -48,6 +48,7 @@ export function ProductVisual({
   brandName,
   categoryName,
   className = "",
+  priority = false,
 }: {
   imageUrl?: string | null;
   productName: string;
@@ -55,6 +56,7 @@ export function ProductVisual({
   categoryName?: string | null;
   className?: string;
   showLabel?: boolean;
+  priority?: boolean;
 }) {
   const [imgFailed, setImgFailed] = useState(false);
   const resolved = resolveMediaUrl(imageUrl);
@@ -66,7 +68,9 @@ export function ProductVisual({
       <img
         src={finalSrc}
         alt={productName}
-        loading="lazy"
+        loading={priority ? "eager" : "lazy"}
+        decoding="async"
+        fetchPriority={priority ? "high" : "auto"}
         onError={() => setImgFailed(true)}
         className="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105"
       />

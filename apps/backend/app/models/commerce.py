@@ -111,7 +111,34 @@ class OrderItem(Base):
     tax_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     line_total: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
 
+    # Item-level fulfilment & partial fulfilment tracking
+    item_status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
+    processed_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    packed_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    shipped_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    delivered_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cancelled_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    returned_qty: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    cancellation_reason: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    refund_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+
     order: Mapped["Order"] = relationship(back_populates="items")
+    status_history: Mapped[List["OrderItemStatusHistory"]] = relationship(back_populates="order_item", cascade="all, delete-orphan")
+
+
+class OrderItemStatusHistory(Base):
+    __tablename__ = "order_item_status_history"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    order_item_id: Mapped[int] = mapped_column(ForeignKey("order_items.id", ondelete="CASCADE"), nullable=False, index=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    quantity_affected: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    actor_user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+
+    order_item: Mapped["OrderItem"] = relationship(back_populates="status_history")
 
 
 class OrderStatusHistory(Base):
@@ -210,6 +237,12 @@ class Invoice(Base, TimestampMixin):
     igst_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
     total_amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
     pdf_storage_key: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)
+    invoice_type: Mapped[str] = mapped_column(String(32), default="retail", nullable=False)  # retail | wholesale | printing
+    status: Mapped[str] = mapped_column(String(32), default="issued", nullable=False)  # issued | credited | replaced
+    credit_note_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    parent_invoice_id: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    issued_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
 
 
 class TaxConfiguration(Base, TimestampMixin):

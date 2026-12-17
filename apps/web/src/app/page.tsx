@@ -1,40 +1,92 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import {
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
   Truck,
   Store,
   ShieldCheck,
-  Sparkles,
   Flame,
   TrendingUp,
+  Sparkles,
+  Printer,
+  Gift,
+  Building2,
+  MapPin,
+  Phone,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ProductCard } from "@/components/ProductCard";
-import { ProductVisual } from "@/components/ui/ProductVisual";
 import { Card, LoadingState, ErrorState } from "@/components/ui/DesignSystem";
 
-const HERO_CAMPAIGNS = [
-  { tag: "Everyday favourites", title: "All your daily needs in one place!", subtitle: "Discover something for everyone", cta: "Shop daily needs", href: "/categories/daily-home-hygiene", category: "hygiene", gradient: "from-orange-600 to-amber-500" },
-  { tag: "Add a little sparkle", title: "Fashion & accessories", subtitle: "Bangles, jewellery and more", cta: "Explore fashion", href: "/categories/bangles-fashion-accessories", category: "bangles", gradient: "from-rose-700 to-pink-500" },
-  { tag: "Make learning fun", title: "Stationery for bright ideas", subtitle: "Pens, paper and school essentials", cta: "Shop stationery", href: "/categories/stationery-writing-materials", category: "stationery", gradient: "from-fuchsia-700 to-purple-600" },
-  { tag: "Made with love", title: "Gifts made personal", subtitle: "Make every occasion special", cta: "Explore gift studio", href: "/customization", category: "custom", gradient: "from-blue-800 to-cyan-600" },
-  { tag: "Ready when you are", title: "Printing & Xerox", subtitle: "Your documents, simply sorted", cta: "Start printing", href: "/printing", category: "printing", gradient: "from-emerald-700 to-teal-500" },
+const HERO_SLIDES = [
+  {
+    tag: "Bridal & Temple Jewellery",
+    title: "Antique & Gold-Plated Bridal Sets",
+    subtitle: "Authentic MFS designs, Panchaloha harams, and Kemp bangles straight from our store catalogue.",
+    cta: "Shop Bridal Collection",
+    href: "/categories/bangles-fashion-accessories-6",
+    image: "/media/product-images/pdf-catalogue/page_053.webp",
+    bg: "from-[#153E75] via-[#2563EB] to-[#06B6D4]",
+  },
+  {
+    tag: "Sparkling Glass & AD Bangles",
+    title: "Stone-Studded & AD Bangles",
+    subtitle: "Vibrant glass bangle sets, box packs, and American Diamond kadas in sizes 2.4, 2.6, and 2.8.",
+    cta: "Explore Bangles",
+    href: "/categories/bangles-fashion-accessories-1",
+    image: "/media/product-images/pdf-catalogue/page_049.webp",
+    bg: "from-[#7C3AED] via-[#6D28D9] to-[#EC4899]",
+  },
+  {
+    tag: "Pooja & Festival Essentials",
+    title: "Decorated Ammavari Face Masks",
+    subtitle: "Traditional gold & silver Varalakshmi mukhotas and devotional festival kits.",
+    cta: "Shop Pooja Items",
+    href: "/categories/pooja-devotional-items-4",
+    image: "/media/product-images/pdf-catalogue/page_194.webp",
+    bg: "from-[#D97706] via-[#F59E0B] to-[#EA580C]",
+  },
+  {
+    tag: "Printing & Custom Gifts",
+    title: "Document Printing & Photo Gifts",
+    subtitle: "Fast B&W/colour Xerox, lamination, spiral binding, and personalized mugs & frames.",
+    cta: "Explore Printing",
+    href: "/printing",
+    image: "/media/product-images/pdf-catalogue/page_080.webp",
+    bg: "from-[#0F766E] via-[#059669] to-[#14B8A6]",
+  },
 ];
 
-const SPECIAL_COLLECTIONS = [
-  { title: "Back to School", desc: "Notebooks, pens, geometry & art kits", slug: "stationery-writing-materials", grad: "from-blue-600 to-cyan-500" },
-  { title: "Mobile Accessories", desc: "TWS earbuds, power banks & cables", slug: "mobile-accessories-electronics", grad: "from-indigo-700 to-blue-500" },
-  { title: "Fashion & Jewellery", desc: "Bangles, jhumkas & hair accessories", slug: "bangles-fashion-accessories", grad: "from-pink-600 to-purple-600" },
-  { title: "Beauty Essentials", desc: "Lakmé, Maybelline kajal & lipsticks", slug: "beauty-personal-care", grad: "from-fuchsia-600 to-rose-500" },
-  { title: "Home & Kitchen", desc: "Milton flasks, LED bulbs & hygiene", slug: "household-utility-products", grad: "from-teal-600 to-emerald-500" },
-  { title: "Festival Shopping", desc: "Diyas, fairy lights, rangoli & pooja", slug: "festival-traditional-products", grad: "from-orange-500 to-amber-400" },
-];
+const DEPT_THUMBNAILS: Record<string, string> = {
+  "bangles-fashion-accessories": "/media/product-images/pdf-catalogue/page_050.webp",
+  "pooja-devotional-items": "/media/product-images/pdf-catalogue/page_199.webp",
+  "stationery-writing-materials": "/media/product-images/pdf-catalogue/page_057.webp",
+  "paper-books-office-supplies": "/media/product-images/pdf-catalogue/page_080.webp",
+  "bangles-fashion-accessories-1": "/media/product-images/pdf-catalogue/page_001.webp",
+  "bangles-fashion-accessories-3": "/media/product-images/pdf-catalogue/page_050.webp",
+  "bangles-fashion-accessories-4": "/media/product-images/pdf-catalogue/page_056.webp",
+  "bangles-fashion-accessories-6": "/media/product-images/pdf-catalogue/page_100.webp",
+};
 
 export default function HomePage() {
+  const [slideIdx, setSlideIdx] = useState(0);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, []);
+
   const { data: bff, isLoading, error, refetch } = useQuery({
     queryKey: ["storefront-bff"],
     queryFn: () => apiFetch("/bff/storefront"),
@@ -45,96 +97,174 @@ export default function HomePage() {
     queryFn: () => apiFetch("/products?trending=true&page_size=8"),
   });
 
-  if (isLoading) return <LoadingState label="Loading storefront..." />;
-  if (error) return <div className="max-w-7xl mx-auto p-6"><ErrorState message={(error as Error).message} onRetry={() => refetch()} /></div>;
-
-  const categories = bff?.categories || [];
+  const categories = (bff?.categories || []).filter((c: any) => c.product_count > 0 || ["printing-xerox-document-services", "customized-gifts-photo-printing", "beauty-personal-care", "mobile-accessories-electronics"].includes(c.slug));
   const featured = bff?.featured || [];
   const deals = bff?.deals || [];
   const trending = trendingData?.items || [];
+  const slide = HERO_SLIDES[slideIdx];
 
   return (
-    <div className="space-y-10 pb-16">
-      <section aria-label="Explore the store" className="max-w-[1440px] mx-auto px-4 pt-5">
-        <div className="mb-4 flex flex-wrap items-end justify-between gap-2">
-          <div>
-            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-widest text-brand-primary">
-              <Sparkles className="h-4 w-4" /> Welcome to Adhya
-            </p>
-            <h1 className="mt-1 text-2xl font-extrabold text-brand-navy sm:text-3xl">A little joy in every aisle</h1>
-          </div>
-          <Link href="/products" className="text-sm font-bold text-brand-primary hover:underline">Shop everything &rarr;</Link>
-        </div>
-        <div className="flex gap-3 overflow-x-auto pb-2 snap-x snap-mandatory lg:grid lg:grid-cols-5 lg:overflow-visible">
-          {HERO_CAMPAIGNS.map((campaign) => (
-            <Link
-              key={campaign.href}
-              href={campaign.href}
-              className={`group flex min-h-[330px] w-[75vw] max-w-[270px] shrink-0 snap-start flex-col overflow-hidden rounded-2xl bg-gradient-to-br ${campaign.gradient} p-4 text-white shadow-card transition-transform hover:-translate-y-1 sm:w-[240px] lg:w-auto lg:max-w-none`}
-            >
-              <p className="text-xs font-bold uppercase tracking-wide text-white/90">{campaign.tag}</p>
-              <h2 className="mt-2 text-2xl font-extrabold leading-tight">{campaign.title}</h2>
-              <p className="mt-1 text-sm text-white/90">{campaign.subtitle}</p>
-              <div className="mt-4 h-36 overflow-hidden rounded-xl bg-white">
-                <ProductVisual productName={campaign.title} categoryName={campaign.category} />
-              </div>
-              <span className="mt-auto inline-flex items-center gap-1 pt-3 text-sm font-bold">
-                {campaign.cta} <ArrowRight className="h-4 w-4 transition-transform group-hover:translate-x-1" />
+    <div className="bg-[#F7F9FC] min-h-screen pb-16 space-y-10">
+      {/* HERO CAROUSEL WITH REAL PRODUCT PHOTOGRAPHY */}
+      <section className="max-w-[1440px] mx-auto px-4 pt-5">
+        <div className={`relative rounded-3xl overflow-hidden bg-gradient-to-r ${slide.bg} text-white shadow-elevated`}>
+          <div className="grid grid-cols-1 lg:grid-cols-12 items-center gap-6 p-6 sm:p-10 lg:p-12">
+            <div className="lg:col-span-7 space-y-4">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur text-xs font-bold uppercase tracking-wider">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" /> {slide.tag}
               </span>
-            </Link>
-          ))}
+              <h1 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight tracking-tight">
+                {slide.title}
+              </h1>
+              <p className="text-sm sm:text-base text-white/90 max-w-xl leading-relaxed">
+                {slide.subtitle}
+              </p>
+              <div className="pt-2 flex flex-wrap items-center gap-3">
+                <Link
+                  href={slide.href}
+                  className="inline-flex items-center gap-2 px-6 py-3 rounded-xl bg-white text-[#153E75] font-extrabold text-sm shadow-lg hover:bg-blue-50 transition"
+                >
+                  {slide.cta} <ArrowRight className="w-4 h-4" />
+                </Link>
+                <Link
+                  href="/products"
+                  className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition"
+                >
+                  Browse All 324+ Products
+                </Link>
+              </div>
+            </div>
+
+            <div className="lg:col-span-5 flex justify-center">
+              <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-3xl bg-white p-3 shadow-2xl overflow-hidden">
+                <img
+                  src={slide.image}
+                  alt={slide.title}
+                  width={320}
+                  height={320}
+                  loading="eager"
+                  fetchPriority="high"
+                  className="w-full h-full object-contain rounded-2xl"
+                />
+              </div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            aria-label="Previous slide"
+            onClick={() => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 flex items-center justify-center text-white transition"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+          <button
+            type="button"
+            aria-label="Next slide"
+            onClick={() => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)}
+            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 flex items-center justify-center text-white transition"
+          >
+            <ChevronRight className="w-5 h-5" />
+          </button>
+
+          <div className="flex justify-center gap-2 pb-4">
+            {HERO_SLIDES.map((s, idx) => (
+              <button
+                key={s.title}
+                type="button"
+                aria-label={`Go to slide ${idx + 1}`}
+                onClick={() => setSlideIdx(idx)}
+                className={`h-2 rounded-full transition-all ${idx === slideIdx ? "w-8 bg-white" : "w-2 bg-white/40"}`}
+              />
+            ))}
+          </div>
         </div>
       </section>
 
       {/* TRUST STRIP */}
       <section className="max-w-[1440px] mx-auto px-4 grid grid-cols-1 md:grid-cols-3 gap-4">
-        <Card className="p-5 flex items-center gap-4 border border-slate-200/70">
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 text-brand-primary flex items-center justify-center shrink-0">
-            <Truck className="w-6 h-6" />
+        <Card className="p-4 sm:p-5 flex items-center gap-4 bg-white border border-slate-200/80">
+          <div className="w-11 h-11 rounded-2xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center shrink-0">
+            <Truck className="w-5 h-5" />
           </div>
           <div>
-            <div className="font-bold text-base text-brand-navy">Fast Local &amp; Regional Delivery</div>
-            <div className="text-sm text-brand-muted">Check serviceability instantly by PIN code</div>
+            <div className="font-bold text-sm sm:text-base text-[#153E75]">Fast Local &amp; Regional Delivery</div>
+            <div className="text-xs sm:text-sm text-slate-500">Check serviceability instantly by PIN code</div>
           </div>
         </Card>
-        <Card className="p-5 flex items-center gap-4 border border-slate-200/70">
-          <div className="w-12 h-12 rounded-2xl bg-teal-50 text-teal-600 flex items-center justify-center shrink-0">
-            <Store className="w-6 h-6" />
+        <Card className="p-4 sm:p-5 flex items-center gap-4 bg-white border border-slate-200/80">
+          <div className="w-11 h-11 rounded-2xl bg-cyan-50 text-[#06B6D4] flex items-center justify-center shrink-0">
+            <Store className="w-5 h-5" />
           </div>
           <div>
-            <div className="font-bold text-base text-brand-navy">Physical Store Pickup</div>
-            <div className="text-sm text-brand-muted">Order online &amp; collect with your pickup code</div>
+            <div className="font-bold text-sm sm:text-base text-[#153E75]">Physical Store Pickup</div>
+            <div className="text-xs sm:text-sm text-slate-500">Order online &amp; collect at Yaranadahalli</div>
           </div>
         </Card>
-        <Card className="p-5 flex items-center gap-4 border border-slate-200/70">
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-            <ShieldCheck className="w-6 h-6" />
+        <Card className="p-4 sm:p-5 flex items-center gap-4 bg-white border border-slate-200/80">
+          <div className="w-11 h-11 rounded-2xl bg-emerald-50 text-[#16A34A] flex items-center justify-center shrink-0">
+            <ShieldCheck className="w-5 h-5" />
           </div>
           <div>
-            <div className="font-bold text-base text-brand-navy">Verified Secure Payments</div>
-            <div className="text-sm text-brand-muted">UPI, Cards, NetBanking &amp; Cash on Delivery</div>
+            <div className="font-bold text-sm sm:text-base text-[#153E75]">Verified Secure Payments</div>
+            <div className="text-xs sm:text-sm text-slate-500">UPI QR, Cards, NetBanking &amp; Cash on Delivery</div>
           </div>
         </Card>
       </section>
 
-      {/* TODAY'S DEALS */}
+      {/* SHOP BY DEPARTMENT (REAL PHOTOS) */}
+      <section className="max-w-[1440px] mx-auto px-4">
+        <div className="flex items-center justify-between mb-5">
+          <div>
+            <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Shop by Department</h2>
+            <p className="text-sm text-slate-500">Browse our active store departments &amp; services</p>
+          </div>
+          <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
+            All Products &rarr;
+          </Link>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-4 gap-4">
+          {categories.slice(0, 8).map((cat: any) => {
+            const thumb = cat.image_url || DEPT_THUMBNAILS[cat.slug] || "/media/product-images/pdf-catalogue/page_053.webp";
+            return (
+              <Link
+                key={cat.id}
+                href={`/categories/${cat.slug}`}
+                className="group bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm hover:shadow-md hover:border-[#2563EB]/50 transition flex items-center gap-3.5"
+              >
+                <div className="w-16 h-16 rounded-xl bg-[#F7F9FC] border border-slate-100 overflow-hidden shrink-0 p-1">
+                  <img src={thumb} alt={cat.name} className="w-full h-full object-contain" loading="lazy" />
+                </div>
+                <div className="min-w-0">
+                  <h3 className="font-bold text-sm text-[#153E75] group-hover:text-[#2563EB] line-clamp-2">{cat.name}</h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {cat.product_count > 0 ? `${cat.product_count} products` : `${cat.subcategories?.length || 0} subcategories`}
+                  </p>
+                </div>
+              </Link>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* PRICED HIGHLIGHTS / TODAY'S OFFERS */}
       {deals.length > 0 && (
         <section className="max-w-[1440px] mx-auto px-4">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-orange-500 to-amber-400 text-white flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-[#F59E0B] to-[#EA580C] text-white flex items-center justify-center">
                 <Flame className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-[28px] font-extrabold text-brand-navy leading-tight">Today&apos;s Deals</h2>
-                <p className="text-sm text-brand-muted">Top value offers across electronics, groceries &amp; daily needs</p>
+                <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Ready-to-Buy Highlights</h2>
+                <p className="text-sm text-slate-500">Confirmed-price jewellery &amp; store specials</p>
               </div>
             </div>
-            <Link href="/products" className="text-sm font-bold text-brand-primary hover:underline">
-              View All Deals →
+            <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
+              View All &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {deals.map((p: any) => (
               <ProductCard key={p.id} product={p} />
             ))}
@@ -142,90 +272,42 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* SPECIAL COLLECTIONS */}
+      {/* FEATURED CATALOGUE */}
       <section className="max-w-[1440px] mx-auto px-4">
-        <h2 className="text-[28px] font-extrabold text-brand-navy mb-6">Curated Collections</h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-          {SPECIAL_COLLECTIONS.map((col) => (
-            <Link
-              key={col.slug}
-              href={`/categories/${col.slug}`}
-              className={`group rounded-3xl p-6 bg-gradient-to-r ${col.grad} text-white shadow-card hover:shadow-elevated hover:-translate-y-0.5 transition-all flex items-center justify-between`}
-            >
-              <div>
-                <h3 className="text-xl font-extrabold">{col.title}</h3>
-                <p className="text-sm text-white/90 mt-1">{col.desc}</p>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-white/20 flex items-center justify-center group-hover:translate-x-1 transition-transform shrink-0">
-                <ArrowRight className="w-5 h-5" />
-              </div>
-            </Link>
-          ))}
-        </div>
-      </section>
-
-      {/* ALL 16 FEATURED CATEGORIES */}
-      <section className="max-w-[1440px] mx-auto px-4">
-        <div className="flex items-center justify-between mb-6">
+        <div className="flex items-center justify-between mb-5">
           <div>
-            <h2 className="text-[28px] font-extrabold text-brand-navy">Explore All 16 Categories</h2>
-            <p className="text-sm text-brand-muted">Every retail department &amp; store service in one place</p>
+            <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Featured Catalogue</h2>
+            <p className="text-sm text-slate-500">Handpicked from our 324-item store catalogue</p>
           </div>
-          <Link href="/products" className="text-sm font-bold text-brand-primary hover:underline">
-            Browse All →
+          <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
+            View All 324+ Products &rarr;
           </Link>
         </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-5">
-          {categories.map((cat: any) => (
-            <Link
-              key={cat.id}
-              href={`/categories/${cat.slug}`}
-              className="group bg-white rounded-3xl overflow-hidden border border-slate-200/80 shadow-card hover:shadow-elevated hover:border-blue-300 transition-all flex flex-col"
-            >
-              <div className="h-32 overflow-hidden">
-                <ProductVisual
-                  productName={cat.name}
-                  categoryName={cat.name}
-                  showLabel={false}
-                />
-              </div>
-              <div className="p-4 flex-1 flex flex-col justify-between">
-                <div>
-                  <h3 className="font-bold text-[15px] text-brand-navy group-hover:text-brand-primary line-clamp-2">
-                    {cat.name}
-                  </h3>
-                  <p className="text-xs text-brand-muted mt-1">
-                    {cat.subcategories?.length || 0} subcategories
-                  </p>
-                </div>
-                <span className="mt-3 text-xs font-bold text-brand-primary inline-flex items-center gap-1">
-                  Explore <ArrowRight className="w-3.5 h-3.5" />
-                </span>
-              </div>
-            </Link>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
+          {featured.slice(0, 8).map((p: any) => (
+            <ProductCard key={p.id} product={p} />
           ))}
         </div>
       </section>
 
-      {/* TRENDING PRODUCTS */}
+      {/* TRENDING NOW */}
       {trending.length > 0 && (
         <section className="max-w-[1440px] mx-auto px-4">
-          <div className="flex items-center justify-between mb-6">
+          <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-purple-600 to-pink-500 text-white flex items-center justify-center">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white flex items-center justify-center">
                 <TrendingUp className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-[28px] font-extrabold text-brand-navy leading-tight">Trending Now</h2>
-                <p className="text-sm text-brand-muted">Popular picks across beauty, electronics, stationery &amp; gifts</p>
+                <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Trending Now</h2>
+                <p className="text-sm text-slate-500">Popular picks across bangles, necklaces &amp; devotional items</p>
               </div>
             </div>
-            <Link href="/products" className="text-sm font-bold text-brand-primary hover:underline">
-              See More →
+            <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
+              See More &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
             {trending.map((p: any) => (
               <ProductCard key={p.id} product={p} />
             ))}
@@ -233,21 +315,48 @@ export default function HomePage() {
         </section>
       )}
 
-      {/* FEATURED PRODUCTS */}
-      <section className="max-w-[1440px] mx-auto px-4">
-        <div className="flex items-center justify-between mb-6">
+      {/* SERVICES, WHOLESALE & STORE CONTACT */}
+      <section className="max-w-[1440px] mx-auto px-4 grid grid-cols-1 md:grid-cols-3 gap-5">
+        <Link href="/printing" className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between">
           <div>
-            <h2 className="text-[28px] font-extrabold text-brand-navy">Featured Catalogue</h2>
-            <p className="text-sm text-brand-muted">Verified real-world Indian retail products</p>
+            <div className="w-10 h-10 rounded-xl bg-[#EFF6FF] text-[#2563EB] flex items-center justify-center mb-3">
+              <Printer className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-extrabold text-[#153E75]">Printing &amp; Xerox Services</h3>
+            <p className="text-sm text-slate-500 mt-1">B&amp;W, Colour A4/A3, Lamination, Spiral Binding &amp; Passport Photos.</p>
           </div>
-          <Link href="/products" className="text-sm font-bold text-brand-primary hover:underline">
-            View All 160+ Products →
+          <span className="mt-4 text-sm font-bold text-[#2563EB] inline-flex items-center gap-1">Order Printing <ArrowRight className="w-4 h-4" /></span>
+        </Link>
+
+        <Link href="/customization" className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm hover:shadow-md transition flex flex-col justify-between">
+          <div>
+            <div className="w-10 h-10 rounded-xl bg-purple-50 text-[#7C3AED] flex items-center justify-center mb-3">
+              <Gift className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-extrabold text-[#153E75]">Customized Gift Studio</h3>
+            <p className="text-sm text-slate-500 mt-1">Personalized photo mugs, mobile cases, frames, and return gift hampers.</p>
+          </div>
+          <span className="mt-4 text-sm font-bold text-[#7C3AED] inline-flex items-center gap-1">Design a Gift <ArrowRight className="w-4 h-4" /></span>
+        </Link>
+
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-sm flex flex-col justify-between">
+          <div>
+            <div className="w-10 h-10 rounded-xl bg-amber-50 text-[#F59E0B] flex items-center justify-center mb-3">
+              <Building2 className="w-5 h-5" />
+            </div>
+            <h3 className="text-lg font-extrabold text-[#153E75]">Visit or Contact Our Store</h3>
+            <p className="text-xs text-slate-600 mt-2 flex items-start gap-1.5">
+              <MapPin className="w-4 h-4 shrink-0 text-[#2563EB]" />
+              #108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105
+            </p>
+            <p className="text-xs text-slate-600 mt-1.5 flex items-center gap-1.5">
+              <Phone className="w-4 h-4 shrink-0 text-[#16A34A]" />
+              7676997703 / 6361076303
+            </p>
+          </div>
+          <Link href="/wholesale" className="mt-4 text-sm font-bold text-[#153E75] hover:text-[#2563EB] inline-flex items-center gap-1">
+            Wholesale &amp; Bulk Enquiries <ArrowRight className="w-4 h-4" />
           </Link>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          {featured.map((p: any) => (
-            <ProductCard key={p.id} product={p} />
-          ))}
         </div>
       </section>
     </div>

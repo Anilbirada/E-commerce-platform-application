@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.cache import cache_get, cache_invalidate_prefix, cache_set
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_current_user_optional, record_audit_log, require_permissions
 from app.models.auth import User
@@ -40,6 +41,11 @@ def list_categories(
     include_inactive: bool = False,
     db: Session = Depends(get_db),
 ):
+    cache_key = f"categories:tree:{include_inactive}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
+
     stmt = select(Category).order_by(Category.display_order, Category.name)
     if not include_inactive:
         stmt = stmt.where(Category.is_active == True)
@@ -75,9 +81,12 @@ def list_categories(
         node = by_id[c.id]
         if c.parent_id and c.parent_id in by_id:
             by_id[c.parent_id]["subcategories"].append(node)
+            by_id[c.parent_id]["product_count"] += node["product_count"]
         else:
             roots.append(node)
-    return {"categories": roots}
+    result = {"categories": roots}
+    cache_set(cache_key, result, ttl_seconds=300)
+    return result
 
 
 @router.get("/categories/{slug}")
@@ -124,6 +133,7 @@ def create_category(
     db.flush()
     record_audit_log(db, admin.id, "category.create", "category", str(cat.id), {"name": cat.name}, request)
     db.commit()
+    cache_invalidate_prefix("categories:")
     return {"id": cat.id, "slug": cat.slug}
 
 
@@ -221,10 +231,19 @@ class ProductUpdate(BaseModel):
     is_deal_of_day: Optional[bool] = None
 
 
-def _serialize_product(p: Product, stock_map: Dict[int, int]) -> dict:
+def _can_view_wholesale(user: Optional[User]) -> bool:
+    if not user:
+        return False
+    if getattr(user, "customer_type", "individual") in {"wholesale", "b2b", "business"}:
+        return True
+    role_names = {r.name.lower() for r in getattr(user, "roles", [])}
+    return bool(role_names & {"super_admin", "admin", "catalogue_manager", "wholesale_manager"})
+
+
+def _serialize_product(p: Product, stock_map: Dict[int, int], include_wholesale: bool = False) -> dict:
     total_stock = sum(stock_map.get(v.id, 0) for v in p.variants) if p.track_inventory else 9999
     discount_pct = 0
-    if p.mrp and p.mrp > 0 and p.selling_price < p.mrp:
+    if p.mrp and p.mrp > 0 and p.selling_price > 0 and p.selling_price < p.mrp:
         discount_pct = int(round(((p.mrp - p.selling_price) / p.mrp) * 100))
     return {
         "id": p.id,
@@ -233,6 +252,7 @@ def _serialize_product(p: Product, stock_map: Dict[int, int]) -> dict:
         "sku": p.sku,
         "category_id": p.category_id,
         "category_name": p.category.name if p.category else None,
+        "category_slug": p.category.slug if p.category else None,
         "brand_id": p.brand_id,
         "brand_name": p.brand.name if p.brand else None,
         "short_description": p.short_description,
@@ -243,7 +263,7 @@ def _serialize_product(p: Product, stock_map: Dict[int, int]) -> dict:
         "mrp": float(p.mrp),
         "online_reference_price": float(p.online_reference_price) if p.online_reference_price is not None else None,
         "selling_price": float(p.selling_price),
-        "wholesale_price": float(p.wholesale_price) if p.wholesale_price is not None else None,
+        "wholesale_price": float(p.wholesale_price) if (include_wholesale and p.wholesale_price is not None) else None,
         "discount_percentage": discount_pct,
         "gst_rate": float(p.gst_rate),
         "model_number": p.model_number,
@@ -285,7 +305,7 @@ def _serialize_product(p: Product, stock_map: Dict[int, int]) -> dict:
                 "pack_quantity": v.pack_quantity,
                 "mrp": float(v.mrp),
                 "selling_price": float(v.selling_price),
-                "wholesale_price": float(v.wholesale_price) if v.wholesale_price is not None else None,
+                "wholesale_price": float(v.wholesale_price) if (include_wholesale and v.wholesale_price is not None) else None,
                 "available_stock": stock_map.get(v.id, 0) if p.track_inventory else 9999,
             }
             for v in p.variants
@@ -311,6 +331,9 @@ def list_products(
     category_slug: Optional[str] = None,
     category_id: Optional[int] = None,
     brand_id: Optional[int] = None,
+    size: Optional[str] = None,
+    colour: Optional[str] = None,
+    in_stock: Optional[bool] = None,
     min_price: Optional[Decimal] = None,
     max_price: Optional[Decimal] = None,
     featured: Optional[bool] = None,
@@ -320,41 +343,88 @@ def list_products(
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    stmt = (
-        select(Product)
-        .options(selectinload(Product.category), selectinload(Product.brand), selectinload(Product.images), selectinload(Product.variants))
-        .where(Product.status == "active")
-    )
+    include_wholesale = _can_view_wholesale(current_user)
+    cache_key = None
+    if not include_wholesale:
+        cache_key = (
+            f"products:public:{q}:{category_slug}:{category_id}:{brand_id}:{size}:{colour}:"
+            f"{in_stock}:{min_price}:{max_price}:{featured}:{trending}:{deals}:{sort}:{page}:{page_size}"
+        )
+        cached = cache_get(cache_key)
+        if cached is not None:
+            return cached
+
+    filter_stmt = select(Product.id).where(Product.status == "active")
 
     if q:
         term = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Product.name.ilike(term), Product.sku.ilike(term), Product.short_description.ilike(term)))
+        brand_ids = list(db.execute(select(Brand.id).where(Brand.name.ilike(term))).scalars().all())
+        cat_ids = list(db.execute(select(Category.id).where(Category.name.ilike(term))).scalars().all())
+        conds = [
+            Product.name.ilike(term),
+            Product.sku.ilike(term),
+            Product.short_description.ilike(term),
+            Product.model_number.ilike(term),
+        ]
+        if brand_ids:
+            conds.append(Product.brand_id.in_(brand_ids))
+        if cat_ids:
+            conds.append(Product.category_id.in_(cat_ids))
+        filter_stmt = filter_stmt.where(or_(*conds))
 
     if category_slug:
         cat = db.execute(select(Category).where(Category.slug == category_slug)).scalar_one_or_none()
         if cat:
             sub_ids = list(db.execute(select(Category.id).where(Category.parent_id == cat.id)).scalars().all())
-            stmt = stmt.where(Product.category_id.in_([cat.id] + sub_ids))
+            filter_stmt = filter_stmt.where(Product.category_id.in_([cat.id] + sub_ids))
         else:
             return {"items": [], "total": 0, "page": page, "page_size": page_size}
     elif category_id:
         sub_ids = list(db.execute(select(Category.id).where(Category.parent_id == category_id)).scalars().all())
-        stmt = stmt.where(Product.category_id.in_([category_id] + sub_ids))
+        filter_stmt = filter_stmt.where(Product.category_id.in_([category_id] + sub_ids))
 
     if brand_id:
-        stmt = stmt.where(Product.brand_id == brand_id)
+        filter_stmt = filter_stmt.where(Product.brand_id == brand_id)
+    if size:
+        s_term = f"%{size.strip()}%"
+        v_pids = list(db.execute(select(ProductVariant.product_id).where(ProductVariant.size.ilike(s_term))).scalars().all())
+        filter_stmt = filter_stmt.where(Product.id.in_(v_pids) if v_pids else Product.id == -1)
+    if colour:
+        c_term = f"%{colour.strip()}%"
+        v_pids = list(db.execute(select(ProductVariant.product_id).where(ProductVariant.colour.ilike(c_term))).scalars().all())
+        filter_stmt = filter_stmt.where(Product.id.in_(v_pids) if v_pids else Product.id == -1)
     if min_price is not None:
-        stmt = stmt.where(Product.selling_price >= min_price)
+        filter_stmt = filter_stmt.where(Product.selling_price >= min_price)
     if max_price is not None:
-        stmt = stmt.where(Product.selling_price <= max_price)
+        filter_stmt = filter_stmt.where(Product.selling_price <= max_price)
     if featured is not None:
-        stmt = stmt.where(Product.is_featured == featured)
+        filter_stmt = filter_stmt.where(Product.is_featured == featured)
     if trending is not None:
-        stmt = stmt.where(Product.is_trending == trending)
+        filter_stmt = filter_stmt.where(Product.is_trending == trending)
     if deals is not None:
-        stmt = stmt.where(Product.is_deal_of_day == deals)
+        filter_stmt = filter_stmt.where(Product.is_deal_of_day == deals)
+    if in_stock is True:
+        in_stock_pids = (
+            select(Inventory.product_id)
+            .group_by(Inventory.product_id)
+            .having(func.sum(Inventory.quantity_on_hand - Inventory.quantity_reserved) > 0)
+        )
+        filter_stmt = filter_stmt.where(or_(Product.track_inventory == False, Product.id.in_(in_stock_pids)))
 
+    total = db.execute(select(func.count()).select_from(filter_stmt.subquery())).scalar() or 0
+    if total == 0:
+        result = {"items": [], "total": 0, "page": page, "page_size": page_size}
+        if cache_key:
+            cache_set(cache_key, result, ttl_seconds=60)
+        return result
+
+    stmt = (
+        select(Product)
+        .options(selectinload(Product.category), selectinload(Product.brand), selectinload(Product.images), selectinload(Product.variants))
+        .where(Product.id.in_(filter_stmt))
+    )
     if sort == "price_asc":
         stmt = stmt.order_by(Product.selling_price.asc())
     elif sort == "price_desc":
@@ -366,23 +436,28 @@ def list_products(
     else:
         stmt = stmt.order_by(Product.id.desc())
 
-    all_matching = db.execute(stmt).scalars().all()
-    total = len(all_matching)
     start = (page - 1) * page_size
-    items = all_matching[start : start + page_size]
+    items = db.execute(stmt.offset(start).limit(page_size)).scalars().all()
 
     v_ids = [v.id for p in items for v in p.variants]
     stock_map = _get_stock_map(db, v_ids)
-    return {
-        "items": [_serialize_product(p, stock_map) for p in items],
-        "total": total,
+    result = {
+        "items": [_serialize_product(p, stock_map, include_wholesale=include_wholesale) for p in items],
+        "total": int(total),
         "page": page,
         "page_size": page_size,
     }
+    if cache_key:
+        cache_set(cache_key, result, ttl_seconds=60)
+    return result
 
 
 @router.get("/products/{slug_or_id}")
-def get_product_detail(slug_or_id: str, db: Session = Depends(get_db)):
+def get_product_detail(
+    slug_or_id: str,
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
     stmt = select(Product).options(
         selectinload(Product.category),
         selectinload(Product.brand),
@@ -405,7 +480,7 @@ def get_product_detail(slug_or_id: str, db: Session = Depends(get_db)):
         select(ProductQuestion).where(ProductQuestion.product_id == product.id).order_by(ProductQuestion.id.desc())
     ).scalars().all()
 
-    data = _serialize_product(product, stock_map)
+    data = _serialize_product(product, stock_map, include_wholesale=_can_view_wholesale(current_user))
     data["reviews"] = [
         {"id": r.id, "rating": r.rating, "title": r.title, "comment": r.comment, "created_at": r.created_at}
         for r in reviews
@@ -515,6 +590,8 @@ def create_product(
 
     record_audit_log(db, admin.id, "product.create", "product", str(product.id), {"sku": product.sku}, request)
     db.commit()
+    cache_invalidate_prefix("products:public:")
+    cache_invalidate_prefix("categories:")
     return {"id": product.id, "slug": product.slug, "sku": product.sku}
 
 
@@ -534,6 +611,8 @@ def update_product(
         setattr(product, k, v)
     record_audit_log(db, admin.id, "product.update", "product", str(product.id), updates, request)
     db.commit()
+    cache_invalidate_prefix("products:public:")
+    cache_invalidate_prefix("categories:")
     return {"message": "Product updated"}
 
 

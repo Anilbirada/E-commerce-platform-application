@@ -281,6 +281,15 @@ export default function CheckoutPage() {
               <div>
                 <div className="font-semibold text-sm">Physical Store Pickup</div>
                 <div className="text-xs text-brand-muted">Zero delivery fee • Collect at Yaranadahalli store</div>
+                <a
+                  href={settings?.google_maps_url || "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7"}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-block text-[11px] text-brand-primary font-semibold hover:underline mt-1"
+                >
+                  Directions on Google Maps →
+                </a>
               </div>
             </button>
           </div>

@@ -7,6 +7,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.cache import cache_get, cache_invalidate_prefix, cache_set
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_permissions
 from app.core.storage import ALLOWED_PRINT_EXTENSIONS, get_local_file_path, save_uploaded_file
@@ -82,9 +83,12 @@ def _calculate_print_quote(db: Session, req: QuoteCalcRequest) -> tuple[bool, Op
 
 @router.get("/services")
 def list_printing_services(db: Session = Depends(get_db)):
+    cached = cache_get("printing:services")
+    if cached is not None:
+        return cached
     services = db.execute(select(PrintingService).where(PrintingService.is_active == True)).scalars().all()
     rules = db.execute(select(PrintingPriceRule).where(PrintingPriceRule.is_active == True)).scalars().all()
-    return {
+    result = {
         "services": [{"id": s.id, "name": s.name, "slug": s.slug, "description": s.description} for s in services],
         "price_rules": [
             {
@@ -103,6 +107,8 @@ def list_printing_services(db: Session = Depends(get_db)):
             for r in rules
         ],
     }
+    cache_set("printing:services", result, ttl_seconds=300)
+    return result
 
 
 @router.post("/quote")
@@ -346,6 +352,7 @@ def admin_create_price_rule(
     db.add(rule)
     db.commit()
     db.refresh(rule)
+    cache_invalidate_prefix("printing:")
     return {"id": rule.id, "service_name": rule.service_name}
 
 
@@ -363,4 +370,5 @@ def admin_update_price_rule(
         setattr(rule, k, v)
     db.commit()
     db.refresh(rule)
+    cache_invalidate_prefix("printing:")
     return {"id": rule.id, "price_per_page": float(rule.price_per_page), "pricing_basis": rule.pricing_basis}

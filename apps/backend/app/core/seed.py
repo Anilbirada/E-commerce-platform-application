@@ -108,6 +108,8 @@ def seed_initial_data(db: Session) -> None:
     else:
         if not biz.upi_qr_image_url:
             biz.upi_qr_image_url = "/images/adhya-upi-qr.jpg"
+        if not getattr(biz, "google_maps_url", None):
+            biz.google_maps_url = "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7"
         if biz.legal_business_name == "[TO BE PROVIDED]" or biz.business_email == "[TO BE PROVIDED]":
             biz.legal_business_name = "ADHYA FANCY GENERAL STORE"
             biz.store_display_name = "ADHYA FANCY GENERAL STORE"

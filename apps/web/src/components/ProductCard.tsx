@@ -11,7 +11,7 @@ import { useToast } from "@/components/ui/ToastProvider";
 import { ProductVisual } from "@/components/ui/ProductVisual";
 import { Badge, Button } from "@/components/ui/DesignSystem";
 
-export function ProductCard({
+export const ProductCard = React.memo(function ProductCard({
   product,
   view = "grid",
 }: {
@@ -220,4 +220,4 @@ export function ProductCard({
       </div>
     </div>
   );
-}
+});

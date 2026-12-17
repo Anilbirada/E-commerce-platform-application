@@ -111,6 +111,8 @@ export function filterProducts(params: URLSearchParams) {
   const categoryId = params.get("category_id");
   const subcategoryId = params.get("subcategory_id");
   const brand = (params.get("brand") || "").trim().toLowerCase();
+  const size = (params.get("size") || "").trim().toLowerCase();
+  const colour = (params.get("colour") || "").trim().toLowerCase();
   const maxPrice = params.get("max_price");
   const minPrice = params.get("min_price");
   const featured = params.get("featured");
@@ -125,6 +127,7 @@ export function filterProducts(params: URLSearchParams) {
       (p) =>
         p.name?.toLowerCase().includes(q) ||
         p.sku?.toLowerCase().includes(q) ||
+        p.model_number?.toLowerCase().includes(q) ||
         p.brand_name?.toLowerCase().includes(q) ||
         p.category_name?.toLowerCase().includes(q) ||
         p.subcategory_name?.toLowerCase().includes(q) ||
@@ -166,6 +169,16 @@ export function filterProducts(params: URLSearchParams) {
 
   if (brand) {
     list = list.filter((p) => p.brand_name?.toLowerCase() === brand);
+  }
+  if (size) {
+    list = list.filter((p) =>
+      (p.variants || []).some((v: any) => v.size?.toLowerCase().includes(size))
+    );
+  }
+  if (colour) {
+    list = list.filter((p) =>
+      (p.variants || []).some((v: any) => v.colour?.toLowerCase().includes(colour))
+    );
   }
 
   if (minPrice) {

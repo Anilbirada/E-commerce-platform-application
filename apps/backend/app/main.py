@@ -2,6 +2,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
 
@@ -18,6 +19,7 @@ from app.api.v1 import (
     catalogue_manager,
     customers,
     customization,
+    enterprise_admin,
     health,
     inventory,
     orders_payments,
@@ -72,6 +74,7 @@ def _ensure_catalogue_columns() -> None:
         "business_settings": {
             "upi_qr_image_url": "ALTER TABLE business_settings ADD COLUMN upi_qr_image_url VARCHAR(500)",
             "upi_payment_instructions": "ALTER TABLE business_settings ADD COLUMN upi_payment_instructions TEXT",
+            "google_maps_url": "ALTER TABLE business_settings ADD COLUMN google_maps_url VARCHAR(500)",
         },
         "payments": {
             "upi_reference": "ALTER TABLE payments ADD COLUMN upi_reference VARCHAR(128)",
@@ -83,6 +86,25 @@ def _ensure_catalogue_columns() -> None:
             "pricing_basis": "ALTER TABLE printing_price_rules ADD COLUMN pricing_basis VARCHAR(32) DEFAULT 'per_page' NOT NULL",
             "service_name": "ALTER TABLE printing_price_rules ADD COLUMN service_name VARCHAR(150)",
             "requires_business_confirmation": "ALTER TABLE printing_price_rules ADD COLUMN requires_business_confirmation BOOLEAN DEFAULT FALSE NOT NULL",
+        },
+        "order_items": {
+            "item_status": "ALTER TABLE order_items ADD COLUMN item_status VARCHAR(32) DEFAULT 'pending' NOT NULL",
+            "processed_qty": "ALTER TABLE order_items ADD COLUMN processed_qty INTEGER DEFAULT 0 NOT NULL",
+            "packed_qty": "ALTER TABLE order_items ADD COLUMN packed_qty INTEGER DEFAULT 0 NOT NULL",
+            "shipped_qty": "ALTER TABLE order_items ADD COLUMN shipped_qty INTEGER DEFAULT 0 NOT NULL",
+            "delivered_qty": "ALTER TABLE order_items ADD COLUMN delivered_qty INTEGER DEFAULT 0 NOT NULL",
+            "cancelled_qty": "ALTER TABLE order_items ADD COLUMN cancelled_qty INTEGER DEFAULT 0 NOT NULL",
+            "returned_qty": "ALTER TABLE order_items ADD COLUMN returned_qty INTEGER DEFAULT 0 NOT NULL",
+            "cancellation_reason": "ALTER TABLE order_items ADD COLUMN cancellation_reason VARCHAR(255)",
+            "refund_amount": "ALTER TABLE order_items ADD COLUMN refund_amount NUMERIC(12, 2) DEFAULT 0.00 NOT NULL",
+        },
+        "invoices": {
+            "invoice_type": "ALTER TABLE invoices ADD COLUMN invoice_type VARCHAR(32) DEFAULT 'retail' NOT NULL",
+            "status": "ALTER TABLE invoices ADD COLUMN status VARCHAR(32) DEFAULT 'issued' NOT NULL",
+            "credit_note_number": "ALTER TABLE invoices ADD COLUMN credit_note_number VARCHAR(64)",
+            "parent_invoice_id": "ALTER TABLE invoices ADD COLUMN parent_invoice_id INTEGER",
+            "issued_by_id": "ALTER TABLE invoices ADD COLUMN issued_by_id INTEGER",
+            "issued_at": "ALTER TABLE invoices ADD COLUMN issued_at TIMESTAMP WITH TIME ZONE",
         },
     }
     table_names = set(inspector.get_table_names())
@@ -117,6 +139,7 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.add_middleware(GZipMiddleware, minimum_size=500)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,
@@ -139,6 +162,7 @@ app.include_router(printing.router, prefix=prefix)
 app.include_router(customization.router, prefix=prefix)
 app.include_router(b2b_delivery.router, prefix=prefix)
 app.include_router(admin_ai.router, prefix=prefix)
+app.include_router(enterprise_admin.router, prefix=prefix)
 
 public_media_dir = Path(settings.LOCAL_STORAGE_PATH).resolve() / "public"
 public_media_dir.mkdir(parents=True, exist_ok=True)
