@@ -3,15 +3,20 @@ import hmac
 import io
 import os
 import secrets
+import tempfile
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event
+from sqlalchemy.orm import sessionmaker
 
-os.environ["DATABASE_URL"] = "sqlite:///./test_enterprise.db"
-os.environ["OTP_TEST_MODE"] = "true"
-os.environ["PAYMENT_TEST_MODE"] = "true"
-os.environ["LOCAL_STORAGE_PATH"] = "./test_storage"
+os.environ.setdefault("OTP_TEST_MODE", "true")
+os.environ.setdefault("PAYMENT_TEST_MODE", "true")
+os.environ.setdefault("LOCAL_STORAGE_PATH", "./test_storage")
 
-from app.core.database import Base, SessionLocal, engine
+import app.core.database as db_mod
+import app.main as main_mod
+from app.core.cache import cache_invalidate_prefix
+from app.core.database import Base, get_db
 from app.core.seed import seed_initial_data
 from app.core.security import hash_password
 from app.main import app
@@ -21,10 +26,47 @@ from app.models.inventory import Inventory
 
 @pytest.fixture(scope="module")
 def client():
-    if os.path.exists("./test_enterprise.db"):
-        os.remove("./test_enterprise.db")
-    Base.metadata.create_all(bind=engine)
-    db = SessionLocal()
+    # Dispose any pre-existing shared engine handles (prevents WinError 32 on Windows)
+    db_mod.engine.dispose()
+
+    fd, tmp_db_path = tempfile.mkstemp(prefix="test_enterprise_", suffix=".db")
+    os.close(fd)
+    iso_engine = create_engine(
+        f"sqlite:///{tmp_db_path}",
+        connect_args={"check_same_thread": False},
+        future=True,
+    )
+
+    @event.listens_for(iso_engine, "connect")
+    def _set_sqlite_pragma(dbapi_connection, _connection_record):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    IsoSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=iso_engine, future=True)
+
+    orig_engine = db_mod.engine
+    orig_session_local = db_mod.SessionLocal
+    orig_main_engine = main_mod.engine
+    orig_main_session = main_mod.SessionLocal
+
+    db_mod.engine = iso_engine
+    db_mod.SessionLocal = IsoSessionLocal
+    main_mod.engine = iso_engine
+    main_mod.SessionLocal = IsoSessionLocal
+    cache_invalidate_prefix("")
+
+    def _override_get_db():
+        db = IsoSessionLocal()
+        try:
+            yield db
+        finally:
+            db.close()
+
+    app.dependency_overrides[get_db] = _override_get_db
+    Base.metadata.create_all(bind=iso_engine)
+
+    db = IsoSessionLocal()
     try:
         seed_initial_data(db)
         # Create a super_admin and a printing_operator for RBAC tests
@@ -54,8 +96,22 @@ def client():
     finally:
         db.close()
 
-    with TestClient(app) as c:
-        yield c
+    try:
+        with TestClient(app) as c:
+            yield c
+    finally:
+        cache_invalidate_prefix("")
+        app.dependency_overrides.pop(get_db, None)
+        db_mod.engine = orig_engine
+        db_mod.SessionLocal = orig_session_local
+        main_mod.engine = orig_main_engine
+        main_mod.SessionLocal = orig_main_session
+        iso_engine.dispose()
+        if os.path.exists(tmp_db_path):
+            try:
+                os.remove(tmp_db_path)
+            except OSError:
+                pass
 
 
 def _login(client: TestClient, identifier: str, password: str) -> str:
@@ -198,7 +254,7 @@ def test_full_commerce_security_and_concurrency(client: TestClient):
         json={"idempotency_key": f"chk-{secrets.token_hex(8)}", "fulfilment_type": "store_pickup", "payment_method": "cod"},
     )
     assert oversell_res.status_code == 201, oversell_res.text
-    with SessionLocal() as db:
+    with db_mod.SessionLocal() as db:
         inv = db.query(Inventory).filter_by(product_id=prod_id).one()
         assert inv.quantity_on_hand == 3
         assert inv.quantity_reserved == 4
@@ -244,7 +300,7 @@ def test_checkout_without_inventory_record_and_partial_restock(client: TestClien
     )
     assert product.status_code == 201, product.text
     product_id = product.json()["id"]
-    with SessionLocal() as db:
+    with db_mod.SessionLocal() as db:
         inv = db.query(Inventory).filter_by(product_id=product_id).one()
         db.delete(inv)
         db.commit()
@@ -262,7 +318,7 @@ def test_checkout_without_inventory_record_and_partial_restock(client: TestClien
     replay = client.post("/api/v1/checkout", headers=guest_headers, json=payload)
     assert replay.status_code == 201
     assert replay.json()["order_id"] == checkout.json()["order_id"]
-    with SessionLocal() as db:
+    with db_mod.SessionLocal() as db:
         inv = db.query(Inventory).filter_by(product_id=product_id).one()
         assert (inv.quantity_on_hand, inv.quantity_reserved, inv.quantity_available) == (0, 3, 0)
         inventory_id = inv.id
@@ -327,7 +383,7 @@ def test_printing_customization_b2b_and_ai(client: TestClient):
 
 def test_real_catalogue_import_and_manager_pipeline(client: TestClient):
     from app.core.real_catalogue_seed import import_real_catalogue
-    db = SessionLocal()
+    db = db_mod.SessionLocal()
     try:
         res = import_real_catalogue(db)
         assert res["total_dataset"] == 160

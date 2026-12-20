@@ -45,9 +45,9 @@ export function AiAssistantWidget() {
   };
 
   return (
-    <div className="fixed bottom-20 md:bottom-6 right-5 z-50">
+    <div className="fixed bottom-[78px] md:bottom-5 right-4 z-40 pointer-events-none">
       {open ? (
-        <div className="w-80 sm:w-96 bg-white rounded-2xl shadow-elevated border border-slate-200 overflow-hidden flex flex-col max-h-[480px]">
+        <div className="pointer-events-auto w-[calc(100vw-2rem)] sm:w-96 bg-white rounded-2xl shadow-elevated border border-slate-200 overflow-hidden flex flex-col max-h-[68vh] sm:max-h-[480px] overscroll-contain">
           <div className="bg-brand-navy text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold text-sm">
               <Sparkles className="w-4 h-4 text-amber-300" />
@@ -107,7 +107,7 @@ export function AiAssistantWidget() {
           onClick={() => setOpen(true)}
           aria-label="Ask AI Shopping Assistant"
           title="Ask AI Shopping Assistant"
-          className="w-12 h-12 rounded-full bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow-elevated hover:scale-105 transition-transform flex items-center justify-center"
+          className="pointer-events-auto w-11 h-11 md:w-12 md:h-12 rounded-full bg-gradient-to-r from-blue-600 to-cyan-500 text-white shadow-elevated hover:scale-105 motion-reduce:transition-none transition-transform flex items-center justify-center"
         >
           <Sparkles className="w-5 h-5" />
         </button>

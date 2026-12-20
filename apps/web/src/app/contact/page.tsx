@@ -55,7 +55,11 @@ export default function ContactPage() {
             <Phone className="w-5 h-5 text-brand-primary shrink-0 mt-1" />
             <div>
               <h2 className="font-bold text-brand-navy">Phone &amp; WhatsApp</h2>
-              <p className="text-sm text-brand-muted mt-1">{phone}</p>
+              <div className="text-sm text-brand-muted mt-1 flex flex-wrap gap-2">
+                <a href="tel:7676997703" className="text-brand-primary hover:underline">7676997703</a>
+                <span>•</span>
+                <a href="tel:6361076303" className="text-brand-primary hover:underline">6361076303</a>
+              </div>
               {settings?.whatsapp_number && (
                 <p className="text-xs text-brand-muted mt-0.5">WhatsApp: {settings.whatsapp_number}</p>
               )}
@@ -79,7 +83,7 @@ export default function ContactPage() {
               <p className="text-sm text-brand-muted mt-1">
                 {hours?.open && hours?.close
                   ? `${hours.open} – ${hours.close}${hours.status && !String(hours.status).includes("TO BE") ? ` (${hours.status})` : ""}`
-                  : "Configurable in Admin Settings"}
+                  : "Open Daily (Check with store for holiday timings)"}
               </p>
             </div>
           </div>
@@ -97,20 +101,23 @@ export default function ContactPage() {
             Order online for local home delivery or zero-fee physical store pickup at Yaranadahalli.
           </p>
           <div className="space-y-3 pt-2">
-            <Link href="/products" className="block">
-              <Button variant="outline" className="w-full justify-start gap-2">
-                <Store className="w-4 h-4 text-brand-primary" /> Browse Retail Store Catalogue
-              </Button>
+            <Link
+              href="/products"
+              className="flex items-center gap-2 w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-brand-navy hover:bg-slate-50 transition-colors"
+            >
+              <Store className="w-4 h-4 text-brand-primary" /> Browse Retail Store Catalogue
             </Link>
-            <Link href="/printing" className="block">
-              <Button variant="outline" className="w-full justify-start gap-2">
-                <Printer className="w-4 h-4 text-brand-primary" /> Online Xerox &amp; Document Printing
-              </Button>
+            <Link
+              href="/printing"
+              className="flex items-center gap-2 w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-brand-navy hover:bg-slate-50 transition-colors"
+            >
+              <Printer className="w-4 h-4 text-brand-primary" /> Online Xerox &amp; Document Printing
             </Link>
-            <Link href="/wholesale" className="block">
-              <Button variant="outline" className="w-full justify-start gap-2">
-                <Building2 className="w-4 h-4 text-brand-primary" /> Wholesale &amp; Bulk Quotations
-              </Button>
+            <Link
+              href="/wholesale"
+              className="flex items-center gap-2 w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-brand-navy hover:bg-slate-50 transition-colors"
+            >
+              <Building2 className="w-4 h-4 text-brand-primary" /> Wholesale &amp; Bulk Quotations
             </Link>
           </div>
         </Card>

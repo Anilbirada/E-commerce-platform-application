@@ -125,7 +125,7 @@ export function Navbar() {
         </div>
 
         {/* Main Header */}
-        <div className="max-w-[1440px] mx-auto px-4 py-3.5 flex items-center gap-3 md:gap-5">
+        <div className="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 md:gap-5">
           {/* LEFT: Logo & Store Name */}
           <Link href="/" aria-label="Adhya Fancy and General Store home" className="shrink-0 rounded-lg bg-white group">
             <Image
@@ -154,7 +154,7 @@ export function Navbar() {
             </div>
           </button>
 
-          <div ref={searchRef} className="flex-1 relative">
+          <div ref={searchRef} className="order-last w-full sm:order-none sm:w-auto sm:flex-1 relative">
             <form onSubmit={handleSearch} className="flex items-center relative">
               <input
                 type="search"

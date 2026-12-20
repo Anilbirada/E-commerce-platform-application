@@ -71,6 +71,10 @@ const DEPT_THUMBNAILS: Record<string, string> = {
   "bangles-fashion-accessories-3": "/media/product-images/pdf-catalogue/page_050.webp",
   "bangles-fashion-accessories-4": "/media/product-images/pdf-catalogue/page_056.webp",
   "bangles-fashion-accessories-6": "/media/product-images/pdf-catalogue/page_100.webp",
+  "beauty-personal-care": "/images/studio/beauty.svg",
+  "printing-xerox-document-services": "/images/studio/printing.svg",
+  "customized-gifts-photo-printing": "/images/studio/custom.svg",
+  "mobile-accessories-electronics": "/images/studio/mobile.svg",
 };
 
 export default function HomePage() {
@@ -154,7 +158,7 @@ export default function HomePage() {
             type="button"
             aria-label="Previous slide"
             onClick={() => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
-            className="absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 flex items-center justify-center text-white transition"
+            className="hidden sm:flex absolute left-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 items-center justify-center text-white transition"
           >
             <ChevronLeft className="w-5 h-5" />
           </button>
@@ -162,12 +166,20 @@ export default function HomePage() {
             type="button"
             aria-label="Next slide"
             onClick={() => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)}
-            className="absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 flex items-center justify-center text-white transition"
+            className="hidden sm:flex absolute right-3 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/25 hover:bg-black/45 items-center justify-center text-white transition"
           >
             <ChevronRight className="w-5 h-5" />
           </button>
 
-          <div className="flex justify-center gap-2 pb-4">
+          <div className="flex items-center justify-center gap-3 pb-4">
+            <button
+              type="button"
+              aria-label="Previous slide mobile"
+              onClick={() => setSlideIdx((prev) => (prev - 1 + HERO_SLIDES.length) % HERO_SLIDES.length)}
+              className="sm:hidden w-7 h-7 rounded-full bg-black/25 flex items-center justify-center text-white"
+            >
+              <ChevronLeft className="w-4 h-4" />
+            </button>
             {HERO_SLIDES.map((s, idx) => (
               <button
                 key={s.title}
@@ -177,6 +189,14 @@ export default function HomePage() {
                 className={`h-2 rounded-full transition-all ${idx === slideIdx ? "w-8 bg-white" : "w-2 bg-white/40"}`}
               />
             ))}
+            <button
+              type="button"
+              aria-label="Next slide mobile"
+              onClick={() => setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length)}
+              className="sm:hidden w-7 h-7 rounded-full bg-black/25 flex items-center justify-center text-white"
+            >
+              <ChevronRight className="w-4 h-4" />
+            </button>
           </div>
         </div>
       </section>
@@ -238,7 +258,9 @@ export default function HomePage() {
                 <div className="min-w-0">
                   <h3 className="font-bold text-sm text-[#153E75] group-hover:text-[#2563EB] line-clamp-2">{cat.name}</h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    {cat.product_count > 0 ? `${cat.product_count} products` : `${cat.subcategories?.length || 0} subcategories`}
+                    {cat.product_count > 0
+                      ? `${cat.product_count} ${cat.product_count === 1 ? "product" : "products"}`
+                      : `${cat.subcategories?.length || 0} subcategories`}
                   </p>
                 </div>
               </Link>
