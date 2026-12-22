@@ -9,7 +9,10 @@ from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
-import pymupdf
+try:
+    import pymupdf
+except ImportError:  # pragma: no cover
+    pymupdf = None  # type: ignore[assignment]
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
