@@ -149,6 +149,7 @@ app.add_middleware(
 )
 
 prefix = settings.API_V1_PREFIX
+app.include_router(health.router)
 app.include_router(health.router, prefix=prefix)
 app.include_router(settings_router.router, prefix=prefix)
 app.include_router(auth.router, prefix=prefix)

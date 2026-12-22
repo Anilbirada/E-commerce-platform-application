@@ -4,23 +4,31 @@ from sqlalchemy.orm import DeclarativeBase, sessionmaker, Session
 from app.core.config import get_settings
 
 settings = get_settings()
+db_url = settings.normalized_database_url
 
 connect_args = {}
-if settings.DATABASE_URL.startswith("sqlite"):
+if db_url.startswith("sqlite"):
     connect_args = {"check_same_thread": False}
+else:
+    connect_args = {"connect_timeout": 10}
 
 pool_kwargs = {"pool_pre_ping": True}
-if not settings.DATABASE_URL.startswith("sqlite"):
-    pool_kwargs.update({"pool_size": 10, "max_overflow": 20, "pool_recycle": 1800})
+if not db_url.startswith("sqlite"):
+    pool_kwargs.update({
+        "pool_size": 10,
+        "max_overflow": 20,
+        "pool_recycle": 1800,
+        "pool_timeout": 30,
+    })
 
 engine = create_engine(
-    settings.DATABASE_URL,
+    db_url,
     connect_args=connect_args,
     future=True,
     **pool_kwargs,
 )
 
-if settings.DATABASE_URL.startswith("sqlite"):
+if db_url.startswith("sqlite"):
     @event.listens_for(engine, "connect")
     def _set_sqlite_pragma(dbapi_connection, _connection_record):
         cursor = dbapi_connection.cursor()
