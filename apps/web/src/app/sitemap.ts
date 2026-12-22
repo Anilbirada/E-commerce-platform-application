@@ -1,8 +1,8 @@
 import type { MetadataRoute } from "next";
 
 export default function sitemap(): MetadataRoute.Sitemap {
-  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
-  const routes = ["", "/products", "/printing", "/customization", "/b2b", "/cart", "/auth"];
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://adhya-fancy-and-general-store.vercel.app";
+  const routes = ["", "/products", "/printing", "/customization", "/wholesale", "/contact", "/wishlist", "/cart", "/auth"];
   return routes.map((route) => ({
     url: `${siteUrl}${route}`,
     lastModified: new Date(),

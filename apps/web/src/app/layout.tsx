@@ -18,9 +18,36 @@ const plusJakarta = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "Adhya Fancy & General Store",
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL || "https://adhya-fancy-and-general-store.vercel.app"
+  ),
+  title: {
+    default: "ADHYA FANCY GENERAL STORE — Retail, Wholesale & Online Printing",
+    template: "%s | ADHYA FANCY GENERAL STORE",
+  },
   description:
-    "Shop across 16 retail categories, order online Xerox & document printing, design personalized gifts, and place B2B bulk orders.",
+    "ADHYA FANCY GENERAL STORE (Yaranadahalli, Karnataka – 560105). Shop across 16 retail & wholesale categories, order online Xerox & document printing, and design customized gifts.",
+  icons: {
+    icon: "/images/adhya-logo.png",
+    apple: "/images/adhya-logo.png",
+  },
+  openGraph: {
+    title: "ADHYA FANCY GENERAL STORE",
+    description:
+      "Online Retail, Wholesale, Xerox & Document Printing, and Customized Gifts — Yaranadahalli, Karnataka – 560105.",
+    url: "https://adhya-fancy-and-general-store.vercel.app",
+    siteName: "ADHYA FANCY GENERAL STORE",
+    locale: "en_IN",
+    type: "website",
+    images: [{ url: "/images/adhya-logo.png", width: 342, height: 228, alt: "ADHYA FANCY GENERAL STORE" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "ADHYA FANCY GENERAL STORE",
+    description:
+      "Shop 16 retail categories, wholesale bulk orders, online Xerox & printing, and personalized gifts.",
+    images: ["/images/adhya-logo.png"],
+  },
 };
 
 export default function RootLayout({

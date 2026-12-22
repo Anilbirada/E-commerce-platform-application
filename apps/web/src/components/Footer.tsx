@@ -19,7 +19,7 @@ export function Footer() {
   const storeName =
     settings?.store_display_name && settings.store_display_name !== "[CLIENT TO CONFIRM]"
       ? settings.store_display_name
-      : "Adhya Fancy & General Store";
+      : "ADHYA FANCY GENERAL STORE";
 
   const address = cleanField(
     settings?.physical_address,
@@ -79,7 +79,7 @@ export function Footer() {
           <p className="text-sm mt-1">WhatsApp: {whatsapp}</p>
           <p className="text-sm mt-1">Email: {email}</p>
           <p className="text-xs text-slate-400 mt-4">
-            Developed by RSR Technologies • Currency: INR (₹)
+            © {storeName} • Currency: INR (₹)
           </p>
         </div>
       </div>
