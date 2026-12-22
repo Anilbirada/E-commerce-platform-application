@@ -255,6 +255,11 @@ export function PricingManagerPanel() {
     queryFn: () => apiFetch("/catalogue-manager/products"),
   });
 
+  const { data: historyData } = useQuery({
+    queryKey: ["admin-price-history"],
+    queryFn: () => apiFetch("/admin/price-history?limit=30"),
+  });
+
   const mut = useMutation({
     mutationFn: (confirm: boolean) =>
       apiFetch("/admin/pricing/bulk-update", {
@@ -274,6 +279,9 @@ export function PricingManagerPanel() {
         setMsg(`Updated ${res.affected_count} product price(s) and recorded price history.`);
         setPreview(null);
         qc.invalidateQueries({ queryKey: ["cm-products-pricing"] });
+        qc.invalidateQueries({ queryKey: ["admin-price-history"] });
+        qc.invalidateQueries({ queryKey: ["products"] });
+        qc.invalidateQueries({ queryKey: ["storefront-bff"] });
       } else {
         setPreview(res);
       }
@@ -325,6 +333,39 @@ export function PricingManagerPanel() {
         </div>
       )}
       {msg && <div className="text-xs font-bold text-[#16A34A] bg-emerald-50 px-3 py-2 rounded-xl">{msg}</div>}
+
+      <div className="pt-4 border-t border-slate-100 space-y-2">
+        <h3 className="text-sm font-extrabold text-[#102A56]">Recent Price Change History</h3>
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-500 uppercase font-bold">
+              <tr>
+                <th className="p-2.5">Product</th>
+                <th className="p-2.5">Old Price</th>
+                <th className="p-2.5">New Price</th>
+                <th className="p-2.5">Difference</th>
+                <th className="p-2.5">Reason / Source</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(historyData?.history || []).map((h: any) => (
+                <tr key={h.id}>
+                  <td className="p-2.5 font-semibold text-[#102A56]">{h.product_name || `#${h.product_id}`} {h.sku ? `(${h.sku})` : ""}</td>
+                  <td className="p-2.5">₹{Number(h.old_price ?? 0).toFixed(2)}</td>
+                  <td className="p-2.5 font-bold text-[#2563EB]">₹{Number(h.new_price ?? 0).toFixed(2)}</td>
+                  <td className={`p-2.5 font-bold ${Number(h.price_difference) < 0 ? "text-emerald-600" : "text-amber-600"}`}>
+                    {Number(h.price_difference) >= 0 ? "+" : ""}₹{Number(h.price_difference ?? 0).toFixed(2)}
+                  </td>
+                  <td className="p-2.5 text-slate-500">{h.source_name || "Admin Update"}</td>
+                </tr>
+              ))}
+              {(historyData?.history || []).length === 0 && (
+                <tr><td colSpan={5} className="p-4 text-center text-slate-400">No price changes recorded yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </div>
     </Card>
   );
 }

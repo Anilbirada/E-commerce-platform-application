@@ -16,6 +16,7 @@ except ImportError:  # pragma: no cover
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.cache import cache_invalidate_prefix
 from app.core.config import get_settings
 from app.core.database import get_db
 from app.core.deps import record_audit_log, require_permissions, require_roles
@@ -600,6 +601,11 @@ def bulk_update_prices(
         prod = db.get(Product, row.product_id)
         if not prod:
             continue
+        if row.selling_price < 0 or (row.mrp is not None and row.mrp < 0) or (row.wholesale_price is not None and row.wholesale_price < 0):
+            raise HTTPException(status_code=400, detail=f"Prices cannot be negative for product {prod.id}.")
+        effective_mrp = row.mrp if row.mrp is not None else prod.mrp
+        if effective_mrp and effective_mrp > 0 and row.selling_price > effective_mrp:
+            raise HTTPException(status_code=400, detail=f"Selling price cannot exceed MRP for product {prod.id}.")
         preview.append({
             "product_id": prod.id,
             "sku": prod.sku,
@@ -617,6 +623,8 @@ def bulk_update_prices(
             prod.verification_status = "verified"
             for v in prod.variants:
                 v.selling_price = row.selling_price
+                if row.mrp is not None:
+                    v.mrp = row.mrp
                 if row.wholesale_price is not None:
                     v.wholesale_price = row.wholesale_price
             db.add(ProductPriceHistory(
@@ -632,7 +640,41 @@ def bulk_update_prices(
     if payload.confirm:
         record_audit_log(db, admin.id, "pricing.bulk_update", "product", "bulk", {"count": len(preview)}, request)
         db.commit()
+        cache_invalidate_prefix("products:public:")
+        cache_invalidate_prefix("categories:")
     return {"confirmed": payload.confirm, "affected_count": len(preview), "changes": preview}
+
+
+@router.get("/price-history")
+def list_price_history(
+    product_id: Optional[int] = None,
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    stmt = select(ProductPriceHistory).order_by(ProductPriceHistory.id.desc()).limit(limit)
+    if product_id is not None:
+        stmt = stmt.where(ProductPriceHistory.product_id == product_id)
+    rows = db.execute(stmt).scalars().all()
+    pids = list({r.product_id for r in rows})
+    prods = {p.id: p for p in db.execute(select(Product).where(Product.id.in_(pids))).scalars().all()} if pids else {}
+    return {
+        "history": [
+            {
+                "id": r.id,
+                "product_id": r.product_id,
+                "product_name": prods[r.product_id].name if r.product_id in prods else None,
+                "sku": prods[r.product_id].sku if r.product_id in prods else None,
+                "old_price": float(r.previous_online_reference_price) if r.previous_online_reference_price is not None else None,
+                "new_price": float(r.new_online_reference_price),
+                "price_difference": float(r.price_difference),
+                "source_name": r.source_name,
+                "approved_by_id": r.approved_by_id,
+                "created_at": r.created_at,
+            }
+            for r in rows
+        ]
+    }
 
 
 # ---------- 5. Coupons, Brands, Suppliers & POs, Reviews, System Health ----------

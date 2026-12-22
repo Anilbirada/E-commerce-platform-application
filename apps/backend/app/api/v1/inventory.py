@@ -5,6 +5,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.cache import cache_invalidate_prefix
 from app.core.database import get_db
 from app.core.deps import record_audit_log, require_permissions
 from app.models.auth import User
@@ -88,6 +89,7 @@ def adjust_stock(
     ))
     record_audit_log(db, admin.id, "inventory.adjust", "inventory", str(inv.id), payload.model_dump(), request)
     db.commit()
+    cache_invalidate_prefix("products:public:")
     return {"inventory_id": inv.id, "quantity_on_hand": inv.quantity_on_hand, "quantity_available": inv.quantity_available}
 
 

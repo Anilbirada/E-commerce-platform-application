@@ -10,7 +10,7 @@ from app.core.cache import cache_get, cache_invalidate_prefix, cache_set
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_current_user_optional, record_audit_log, require_permissions
 from app.models.auth import User
-from app.models.catalogue import Brand, Category, Product, ProductImage, ProductQuestion, ProductReview, ProductVariant
+from app.models.catalogue import Brand, Category, Product, ProductImage, ProductPriceHistory, ProductQuestion, ProductReview, ProductVariant
 from app.models.inventory import Inventory, StockLocation, StockMovement
 
 router = APIRouter(tags=["Catalogue"])
@@ -137,6 +137,39 @@ def create_category(
     return {"id": cat.id, "slug": cat.slug}
 
 
+class CategoryUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    image_url: Optional[str] = None
+    icon_name: Optional[str] = None
+    display_order: Optional[int] = None
+    is_active: Optional[bool] = None
+    is_featured: Optional[bool] = None
+    seo_title: Optional[str] = None
+    seo_description: Optional[str] = None
+
+
+@router.patch("/categories/{category_id}")
+def update_category(
+    category_id: int,
+    payload: CategoryUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("categories:manage")),
+):
+    cat = db.get(Category, category_id)
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    for k, v in updates.items():
+        setattr(cat, k, v)
+    record_audit_log(db, admin.id, "category.update", "category", str(cat.id), updates, request)
+    db.commit()
+    cache_invalidate_prefix("categories:")
+    cache_invalidate_prefix("products:public:")
+    return {"id": cat.id, "name": cat.name, "slug": cat.slug, "is_active": cat.is_active}
+
+
 # ---------- Brands ----------
 
 class BrandCreate(BaseModel):
@@ -221,14 +254,21 @@ class ProductUpdate(BaseModel):
     brand_id: Optional[int] = None
     short_description: Optional[str] = None
     description: Optional[str] = None
+    cost_price: Optional[Decimal] = None
     mrp: Optional[Decimal] = None
     selling_price: Optional[Decimal] = None
     wholesale_price: Optional[Decimal] = None
+    wholesale_min_qty: Optional[int] = None
     gst_rate: Optional[Decimal] = None
+    model_number: Optional[str] = None
+    warranty_info: Optional[str] = None
+    specifications: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
+    publication_status: Optional[str] = None
     is_featured: Optional[bool] = None
     is_trending: Optional[bool] = None
     is_deal_of_day: Optional[bool] = None
+    price_change_reason: Optional[str] = None
 
 
 def _can_view_wholesale(user: Optional[User]) -> bool:
@@ -501,6 +541,10 @@ def create_product(
 ):
     if not db.get(Category, payload.category_id):
         raise HTTPException(status_code=404, detail="Category not found.")
+    if payload.mrp < 0 or payload.selling_price < 0 or (payload.wholesale_price is not None and payload.wholesale_price < 0):
+        raise HTTPException(status_code=400, detail="Prices cannot be negative.")
+    if payload.mrp > 0 and payload.selling_price > payload.mrp:
+        raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP.")
     slug = payload.slug or f"{_slugify(payload.name)}-{payload.sku.lower()}"
     if db.execute(select(Product).where(or_(Product.sku == payload.sku, Product.slug == slug))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Product with this SKU or slug already exists.")
@@ -603,17 +647,74 @@ def update_product(
     db: Session = Depends(get_db),
     admin: User = Depends(require_permissions("products:manage")),
 ):
-    product = db.get(Product, product_id)
+    product = db.execute(
+        select(Product).options(selectinload(Product.variants)).where(Product.id == product_id)
+    ).scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
     updates = payload.model_dump(exclude_unset=True)
+    reason = updates.pop("price_change_reason", None)
+
+    new_mrp = updates.get("mrp", product.mrp)
+    new_selling = updates.get("selling_price", product.selling_price)
+    new_wholesale = updates.get("wholesale_price", product.wholesale_price)
+    new_cost = updates.get("cost_price", product.cost_price)
+
+    if new_mrp is not None and new_mrp < 0:
+        raise HTTPException(status_code=400, detail="MRP cannot be negative.")
+    if new_selling is not None and new_selling < 0:
+        raise HTTPException(status_code=400, detail="Selling price cannot be negative.")
+    if new_wholesale is not None and new_wholesale < 0:
+        raise HTTPException(status_code=400, detail="Wholesale price cannot be negative.")
+    if new_cost is not None and new_cost < 0:
+        raise HTTPException(status_code=400, detail="Cost price cannot be negative.")
+    if new_mrp is not None and new_mrp > 0 and new_selling is not None and new_selling > new_mrp:
+        raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP.")
+
+    old_selling = product.selling_price
     for k, v in updates.items():
         setattr(product, k, v)
-    record_audit_log(db, admin.id, "product.update", "product", str(product.id), updates, request)
+
+    # Keep variant prices synchronized with product-level price updates so PDP, Cart, Checkout & Invoices stay live
+    if any(k in updates for k in ("selling_price", "mrp", "wholesale_price")):
+        for var in product.variants:
+            if "selling_price" in updates and updates["selling_price"] is not None:
+                var.selling_price = updates["selling_price"]
+            if "mrp" in updates and updates["mrp"] is not None:
+                var.mrp = updates["mrp"]
+            if "wholesale_price" in updates:
+                var.wholesale_price = updates["wholesale_price"]
+
+    if "selling_price" in updates and updates["selling_price"] is not None and updates["selling_price"] != old_selling:
+        db.add(ProductPriceHistory(
+            product_id=product.id,
+            previous_online_reference_price=old_selling,
+            new_online_reference_price=updates["selling_price"],
+            source_name=reason or "Admin Live Price Update",
+            price_difference=updates["selling_price"] - old_selling,
+            update_status="approved",
+            approved_by_id=admin.id,
+        ))
+
+    record_audit_log(
+        db,
+        admin.id,
+        "product.update",
+        "product",
+        str(product.id),
+        {k: (float(v) if isinstance(v, Decimal) else v) for k, v in updates.items()},
+        request,
+    )
     db.commit()
     cache_invalidate_prefix("products:public:")
     cache_invalidate_prefix("categories:")
-    return {"message": "Product updated"}
+    return {
+        "message": "Product updated",
+        "id": product.id,
+        "mrp": float(product.mrp),
+        "selling_price": float(product.selling_price),
+        "status": product.status,
+    }
 
 
 class ReviewCreate(BaseModel):

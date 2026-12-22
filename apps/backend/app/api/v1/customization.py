@@ -39,6 +39,32 @@ def list_templates(db: Session = Depends(get_db)):
     }
 
 
+class TemplateUpdate(BaseModel):
+    name: Optional[str] = None
+    base_price: Optional[Decimal] = None
+    is_active: Optional[bool] = None
+
+
+@router.patch("/admin/templates/{template_id}")
+def admin_update_template(
+    template_id: int,
+    payload: TemplateUpdate,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("customization:manage")),
+):
+    tmpl = db.get(CustomizationTemplate, template_id)
+    if not tmpl:
+        raise HTTPException(status_code=404, detail="Customization template not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    if "base_price" in updates and updates["base_price"] is not None and updates["base_price"] < 0:
+        raise HTTPException(status_code=400, detail="Base price cannot be negative.")
+    for k, v in updates.items():
+        setattr(tmpl, k, v)
+    db.commit()
+    db.refresh(tmpl)
+    return {"id": tmpl.id, "name": tmpl.name, "base_price": float(tmpl.base_price), "is_active": tmpl.is_active}
+
+
 class ProjectCreate(BaseModel):
     template_id: int
     selected_color: str

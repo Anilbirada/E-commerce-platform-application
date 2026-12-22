@@ -677,3 +677,98 @@ def test_security_headers_health_database_and_bff_storefront(client: TestClient)
     # Production SQLite fallback guard
     with pytest.raises(ValueError):
         _ = Settings(APP_ENV="production", DATABASE_URL="sqlite:///./forbidden.db").normalized_database_url
+
+
+def test_live_price_sync_500_to_450_and_dynamic_category_service(client: TestClient):
+    admin_token = _login(client, "admin@rsrtest.local", "AdminPass123!")
+    admin_headers = {"Authorization": f"Bearer {admin_token}"}
+    cust_token = _login(client, "cust_a@example.com", "Password123!")
+    cust_headers = {"Authorization": f"Bearer {cust_token}"}
+
+    # 1. Admin creates product at MRP ₹600, Selling Price ₹500
+    cats = client.get("/api/v1/categories").json()["categories"]
+    cat_id = cats[0]["id"]
+    p_res = client.post(
+        "/api/v1/products",
+        headers=admin_headers,
+        json={
+            "category_id": cat_id,
+            "name": "Adhya Live Price Sync Necklace",
+            "sku": "ADHYA-LIVE-500",
+            "mrp": 600.00,
+            "selling_price": 500.00,
+            "gst_rate": 3.00,
+            "variants": [
+                {"sku": "ADHYA-LIVE-500-STD", "title": "Standard", "mrp": 600.00, "selling_price": 500.00, "initial_stock": 10}
+            ],
+        },
+    )
+    assert p_res.status_code == 201, p_res.text
+    prod_id = p_res.json()["id"]
+    prod_slug = p_res.json()["slug"]
+
+    # Customer sees ₹500 on catalogue & PDP (populates public cache)
+    list_500 = client.get("/api/v1/products?q=ADHYA-LIVE-500").json()
+    assert list_500["total"] == 1
+    assert list_500["items"][0]["selling_price"] == 500.0
+    pdp_500 = client.get(f"/api/v1/products/{prod_slug}").json()
+    assert pdp_500["selling_price"] == 500.0
+    assert pdp_500["variants"][0]["selling_price"] == 500.0
+
+    # Validation checks: negative price & selling_price > MRP blocked (400)
+    assert client.patch(f"/api/v1/products/{prod_id}", headers=admin_headers, json={"selling_price": -10}).status_code == 400
+    assert client.patch(f"/api/v1/products/{prod_id}", headers=admin_headers, json={"selling_price": 700}).status_code == 400
+    # Unauthorized customer cannot modify price (403)
+    assert client.patch(f"/api/v1/products/{prod_id}", headers=cust_headers, json={"selling_price": 1}).status_code == 403
+
+    # 2. Admin changes price from ₹500 -> ₹450
+    upd = client.patch(
+        f"/api/v1/products/{prod_id}",
+        headers=admin_headers,
+        json={"selling_price": 450.00, "price_change_reason": "Festival Offer"},
+    )
+    assert upd.status_code == 200 and upd.json()["selling_price"] == 450.0
+
+    # Customer immediately sees ₹450 on catalogue & PDP (cache invalidated + variant synced!)
+    list_450 = client.get("/api/v1/products?q=ADHYA-LIVE-500").json()
+    assert list_450["items"][0]["selling_price"] == 450.0
+    assert list_450["items"][0]["variants"][0]["selling_price"] == 450.0
+    pdp_450 = client.get(f"/api/v1/products/{prod_slug}").json()
+    assert pdp_450["selling_price"] == 450.0
+    assert pdp_450["variants"][0]["selling_price"] == 450.0
+
+    # Price history recorded
+    ph = client.get(f"/api/v1/admin/price-history?product_id={prod_id}", headers=admin_headers)
+    assert ph.status_code == 200
+    assert ph.json()["history"][0]["old_price"] == 500.0
+    assert ph.json()["history"][0]["new_price"] == 450.0
+
+    # 3. Customer adds to cart -> cart & checkout compute ₹450
+    cart_add = client.post("/api/v1/cart/items", headers=cust_headers, json={"product_id": prod_id, "quantity": 1})
+    assert cart_add.status_code == 200
+    assert any(it["product_id"] == prod_id and it["unit_price"] == 450.0 for it in cart_add.json()["items"])
+
+    chk = client.post(
+        "/api/v1/checkout",
+        headers=cust_headers,
+        json={"idempotency_key": f"live-sync-{secrets.token_hex(6)}", "fulfilment_type": "store_pickup", "payment_method": "cod"},
+    )
+    assert chk.status_code == 201
+    oid = chk.json()["order_id"]
+    ord_detail = client.get(f"/api/v1/orders/{oid}", headers=cust_headers).json()
+    assert ord_detail["items"][0]["unit_price"] == 450.0
+
+    # 4. Subsequent price change to ₹480 must NOT alter historical order price (remains ₹450)
+    assert client.patch(f"/api/v1/products/{prod_id}", headers=admin_headers, json={"selling_price": 480.00}).status_code == 200
+    ord_after = client.get(f"/api/v1/orders/{oid}", headers=cust_headers).json()
+    assert ord_after["items"][0]["unit_price"] == 450.0
+
+    # 5. Dynamic Category & Customized Gift Template updates reflect immediately
+    cat_upd = client.patch(f"/api/v1/categories/{cat_id}", headers=admin_headers, json={"description": "Updated live category description"})
+    assert cat_upd.status_code == 200
+    tmpls = client.get("/api/v1/customization/templates").json()["templates"]
+    t_id = tmpls[0]["id"]
+    t_upd = client.patch(f"/api/v1/customization/admin/templates/{t_id}", headers=admin_headers, json={"base_price": 325.00})
+    assert t_upd.status_code == 200 and t_upd.json()["base_price"] == 325.0
+    tmpls_after = client.get("/api/v1/customization/templates").json()["templates"]
+    assert any(t["id"] == t_id and t["base_price"] == 325.0 for t in tmpls_after)
