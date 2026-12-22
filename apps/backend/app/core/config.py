@@ -52,6 +52,19 @@ class Settings(BaseSettings):
     AI_MODEL: str = "gpt-4o-mini"
 
     @property
+    def normalized_database_url(self) -> str:
+        url = (self.DATABASE_URL or "").strip()
+        if url.startswith("postgres://"):
+            url = "postgresql+psycopg://" + url[len("postgres://"):]
+        elif url.startswith("postgresql://"):
+            url = "postgresql+psycopg://" + url[len("postgresql://"):]
+        if self.APP_ENV.lower() == "production" and url.startswith("sqlite"):
+            raise ValueError(
+                "SQLite database fallback is prohibited in production. Configure a PostgreSQL DATABASE_URL."
+            )
+        return url
+
+    @property
     def cors_origin_list(self) -> List[str]:
         return [o.strip() for o in self.CORS_ORIGINS.split(",") if o.strip()]
 

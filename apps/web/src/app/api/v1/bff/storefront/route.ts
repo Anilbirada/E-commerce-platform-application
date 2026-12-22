@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { catalogueData } from "@/lib/snapshotStore";
 
 export async function GET() {
-  const priced = catalogueData.products.filter((p) => p.price_status === "configured");
-  const featured = priced.filter((p) => p.is_featured).slice(0, 8);
-  const deals = priced.filter((p) => p.is_deal_of_day).slice(0, 8);
+  const all = catalogueData.products;
+  const featured = all.filter((p) => p.is_featured).slice(0, 12);
+  const trending = all.filter((p) => p.is_trending).slice(0, 12);
+  const priced = all.filter((p) => p.price_status === "configured");
   return NextResponse.json({
     settings: catalogueData.settings,
     categories: catalogueData.categories,
-    featured: featured.length ? featured : priced.slice(0, 8),
-    deals: deals.length ? deals : priced.slice(8, 16),
+    featured: featured.length ? featured : all.slice(0, 12),
+    deals: priced.length ? priced.slice(0, 8) : (trending.length ? trending : all.slice(12, 20)),
   });
 }

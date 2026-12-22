@@ -4,6 +4,7 @@ from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.cache import cache_get, cache_invalidate_prefix, cache_set
 from app.core.database import get_db
 from app.core.deps import record_audit_log, require_roles
 from app.core.storage import ALLOWED_IMAGE_EXTENSIONS, save_uploaded_file
@@ -30,6 +31,7 @@ class BusinessSettingUpdate(BaseModel):
     district: Optional[str] = None
     city: Optional[str] = None
     pin_code: Optional[str] = None
+    google_maps_url: Optional[str] = None
     gstin: Optional[str] = None
     registration_details: Optional[str] = None
     opening_hours: Optional[Dict[str, Any]] = None
@@ -47,13 +49,16 @@ class BusinessSettingUpdate(BaseModel):
 
 @router.get("")
 def get_public_settings(db: Session = Depends(get_db)):
+    cached = cache_get("settings:public")
+    if cached is not None:
+        return cached
     setting = db.execute(select(BusinessSetting)).scalar_one_or_none()
     if not setting:
         setting = BusinessSetting()
         db.add(setting)
         db.commit()
         db.refresh(setting)
-    return {
+    result = {
         "id": setting.id,
         "legal_business_name": setting.legal_business_name,
         "store_display_name": setting.store_display_name,
@@ -70,6 +75,7 @@ def get_public_settings(db: Session = Depends(get_db)):
         "district": setting.district,
         "city": setting.city,
         "pin_code": setting.pin_code,
+        "google_maps_url": setting.google_maps_url,
         "gstin": setting.gstin,
         "opening_hours": setting.opening_hours,
         "weekly_holidays": setting.weekly_holidays,
@@ -86,6 +92,8 @@ def get_public_settings(db: Session = Depends(get_db)):
         "ai_assistant_enabled": setting.ai_assistant_enabled,
         "homepage_config": setting.homepage_config,
     }
+    cache_set("settings:public", result, ttl_seconds=300)
+    return result
 
 
 @router.patch("")
@@ -105,6 +113,7 @@ def update_business_settings(
     record_audit_log(db, admin.id, "settings.update", "business_settings", str(setting.id), updates, request)
     db.commit()
     db.refresh(setting)
+    cache_invalidate_prefix("settings:")
     return {"message": "Business settings updated", "updated_fields": list(updates.keys())}
 
 
@@ -126,6 +135,7 @@ async def upload_upi_qr(
     setting.upi_qr_image_url = url
     record_audit_log(db, admin.id, "settings.upi_qr_upload", "business_settings", str(setting.id), {"url": url}, request)
     db.commit()
+    cache_invalidate_prefix("settings:")
     return {"upi_qr_image_url": url}
 
 
@@ -147,4 +157,5 @@ async def upload_store_logo(
     setting.logo_url = url
     record_audit_log(db, admin.id, "settings.logo_upload", "business_settings", str(setting.id), {"url": url}, request)
     db.commit()
+    cache_invalidate_prefix("settings:")
     return {"logo_url": url}

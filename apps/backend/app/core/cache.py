@@ -1,0 +1,81 @@
+import json
+import threading
+import time
+from typing import Any, Optional
+
+from app.core.config import get_settings
+
+settings = get_settings()
+
+_lock = threading.Lock()
+_mem_store: dict[str, tuple[float, str]] = {}
+_redis_client = None
+_redis_checked = False
+
+
+def _get_redis():
+    global _redis_client, _redis_checked
+    if _redis_checked:
+        return _redis_client
+    _redis_checked = True
+    try:
+        import redis
+
+        client = redis.from_url(settings.REDIS_URL, socket_connect_timeout=0.5, socket_timeout=0.5, decode_responses=True)
+        client.ping()
+        _redis_client = client
+    except Exception:
+        _redis_client = None
+    return _redis_client
+
+
+def cache_get(key: str) -> Optional[Any]:
+    r = _get_redis()
+    if r is not None:
+        try:
+            raw = r.get(key)
+            return json.loads(raw) if raw is not None else None
+        except Exception:
+            pass
+    now = time.monotonic()
+    with _lock:
+        entry = _mem_store.get(key)
+        if not entry:
+            return None
+        expires_at, raw = entry
+        if expires_at < now:
+            _mem_store.pop(key, None)
+            return None
+        return json.loads(raw)
+
+
+def cache_set(key: str, value: Any, ttl_seconds: int = 60) -> None:
+    raw = json.dumps(value, default=str)
+    r = _get_redis()
+    if r is not None:
+        try:
+            r.setex(key, ttl_seconds, raw)
+            return
+        except Exception:
+            pass
+    with _lock:
+        if len(_mem_store) > 500:
+            now = time.monotonic()
+            expired = [k for k, (exp, _) in _mem_store.items() if exp < now]
+            for k in expired:
+                _mem_store.pop(k, None)
+        _mem_store[key] = (time.monotonic() + ttl_seconds, raw)
+
+
+def cache_invalidate_prefix(prefix: str) -> None:
+    r = _get_redis()
+    if r is not None:
+        try:
+            for k in r.scan_iter(match=f"{prefix}*"):
+                r.delete(k)
+        except Exception:
+            pass
+    with _lock:
+        keys = [k for k in _mem_store if k.startswith(prefix)]
+        for k in keys:
+            _mem_store.pop(k, None)

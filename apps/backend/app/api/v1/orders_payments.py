@@ -30,10 +30,18 @@ router = APIRouter(tags=["Orders, Payments & Refunds"])
 settings = get_settings()
 
 
-def _serialize_order(o: Order, db: Session) -> dict:
-    shipment = db.execute(select(Shipment).where(Shipment.order_id == o.id)).scalar_one_or_none()
-    pickup = db.execute(select(PickupRecord).where(PickupRecord.order_id == o.id)).scalar_one_or_none()
-    invoice = db.execute(select(Invoice).where(Invoice.order_id == o.id)).scalar_one_or_none()
+def _serialize_order(
+    o: Order,
+    db: Session,
+    shipment: Optional[Shipment] = None,
+    pickup: Optional[PickupRecord] = None,
+    invoice: Optional[Invoice] = None,
+    preloaded: bool = False,
+) -> dict:
+    if not preloaded:
+        shipment = db.execute(select(Shipment).where(Shipment.order_id == o.id)).scalar_one_or_none()
+        pickup = db.execute(select(PickupRecord).where(PickupRecord.order_id == o.id)).scalar_one_or_none()
+        invoice = db.execute(select(Invoice).where(Invoice.order_id == o.id)).scalar_one_or_none()
     return {
         "id": o.id,
         "order_number": o.order_number,
@@ -61,6 +69,15 @@ def _serialize_order(o: Order, db: Session) -> dict:
                 "unit_price": float(i.unit_price),
                 "tax_amount": float(i.tax_amount),
                 "line_total": float(i.line_total),
+                "item_status": getattr(i, "item_status", "pending"),
+                "processed_qty": getattr(i, "processed_qty", 0),
+                "packed_qty": getattr(i, "packed_qty", 0),
+                "shipped_qty": getattr(i, "shipped_qty", 0),
+                "delivered_qty": getattr(i, "delivered_qty", 0),
+                "cancelled_qty": getattr(i, "cancelled_qty", 0),
+                "returned_qty": getattr(i, "returned_qty", 0),
+                "cancellation_reason": getattr(i, "cancellation_reason", None),
+                "refund_amount": float(getattr(i, "refund_amount", 0)),
             }
             for i in o.items
         ],
@@ -87,6 +104,19 @@ def _serialize_order(o: Order, db: Session) -> dict:
     }
 
 
+def _serialize_orders_batch(orders: list[Order], db: Session) -> list[dict]:
+    if not orders:
+        return []
+    oids = [o.id for o in orders]
+    shipments = {s.order_id: s for s in db.execute(select(Shipment).where(Shipment.order_id.in_(oids))).scalars().all()}
+    pickups = {p.order_id: p for p in db.execute(select(PickupRecord).where(PickupRecord.order_id.in_(oids))).scalars().all()}
+    invoices = {inv.order_id: inv for inv in db.execute(select(Invoice).where(Invoice.order_id.in_(oids))).scalars().all()}
+    return [
+        _serialize_order(o, db, shipment=shipments.get(o.id), pickup=pickups.get(o.id), invoice=invoices.get(o.id), preloaded=True)
+        for o in orders
+    ]
+
+
 @router.get("/orders")
 def list_my_orders(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     orders = db.execute(
@@ -94,8 +124,9 @@ def list_my_orders(user: User = Depends(get_current_user), db: Session = Depends
         .options(selectinload(Order.items), selectinload(Order.status_history))
         .where(Order.user_id == user.id)
         .order_by(Order.id.desc())
+        .limit(50)
     ).scalars().all()
-    return {"orders": [_serialize_order(o, db) for o in orders]}
+    return {"orders": _serialize_orders_batch(orders, db)}
 
 
 @router.get("/orders/{order_id}")
@@ -142,14 +173,16 @@ class AdminOrderStatusUpdate(BaseModel):
 @router.get("/admin/orders")
 def admin_list_orders(
     status_filter: Optional[str] = None,
+    limit: int = 50,
+    offset: int = 0,
     db: Session = Depends(get_db),
     _: User = Depends(require_permissions("orders:manage")),
 ):
     stmt = select(Order).options(selectinload(Order.items), selectinload(Order.status_history)).order_by(Order.id.desc())
     if status_filter:
         stmt = stmt.where(Order.order_status == status_filter)
-    orders = db.execute(stmt).scalars().all()
-    return {"orders": [_serialize_order(o, db) for o in orders]}
+    orders = db.execute(stmt.offset(offset).limit(min(limit, 200))).scalars().all()
+    return {"orders": _serialize_orders_batch(orders, db)}
 
 
 @router.patch("/admin/orders/{order_id}/status")

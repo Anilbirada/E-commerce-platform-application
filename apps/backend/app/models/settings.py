@@ -49,6 +49,7 @@ class BusinessSetting(Base, TimestampMixin):
     district: Mapped[str] = mapped_column(String(100), default="Bengaluru Urban")
     city: Mapped[str] = mapped_column(String(100), default="Yaranadahalli")
     pin_code: Mapped[str] = mapped_column(String(16), default="560105")
+    google_maps_url: Mapped[Optional[str]] = mapped_column(String(500), default="https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7", nullable=True)
 
     gstin: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
     registration_details: Mapped[Optional[str]] = mapped_column(Text, nullable=True)

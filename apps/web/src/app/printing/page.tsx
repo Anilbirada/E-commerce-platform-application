@@ -213,23 +213,33 @@ export default function PrintingPage() {
                     {quote.breakdown && (
                       <div className="text-xs text-brand-muted space-y-1 border-t border-blue-200 pt-2">
                         <div className="flex justify-between">
-                          <span>Service ({quote.breakdown.pricing_basis?.replace("_", " ")})</span>
-                          <span>{quote.breakdown.printing_type}</span>
+                          <span>
+                            Service ({(quote.breakdown.pricing_basis || "per_page").replace("_", " ")})
+                          </span>
+                          <span>
+                            {quote.breakdown.printing_type ||
+                              `${colorMode.toUpperCase()} ${paperSize} (${sided}-sided)`}
+                          </span>
                         </div>
                         <div className="flex justify-between">
-                          <span>Pages × Copies ({quote.breakdown.page_count} × {quote.breakdown.copies})</span>
-                          <span>₹{quote.breakdown.base_printing_charge}</span>
+                          <span>
+                            Pages × Copies ({quote.breakdown.page_count ?? pageCount} ×{" "}
+                            {quote.breakdown.copies ?? copies})
+                          </span>
+                          <span>
+                            ₹{quote.breakdown.base_printing_charge ?? quote.breakdown.printing_cost ?? quote.quoted_amount}
+                          </span>
                         </div>
-                        {quote.breakdown.binding_charge > 0 && (
+                        {(quote.breakdown.binding_charge ?? quote.breakdown.binding_cost ?? 0) > 0 && (
                           <div className="flex justify-between">
                             <span>Binding Charges</span>
-                            <span>₹{quote.breakdown.binding_charge}</span>
+                            <span>₹{quote.breakdown.binding_charge ?? quote.breakdown.binding_cost}</span>
                           </div>
                         )}
-                        {quote.breakdown.lamination_charge > 0 && (
+                        {(quote.breakdown.lamination_charge ?? quote.breakdown.lamination_cost ?? 0) > 0 && (
                           <div className="flex justify-between">
                             <span>Lamination Charges</span>
-                            <span>₹{quote.breakdown.lamination_charge}</span>
+                            <span>₹{quote.breakdown.lamination_charge ?? quote.breakdown.lamination_cost}</span>
                           </div>
                         )}
                       </div>

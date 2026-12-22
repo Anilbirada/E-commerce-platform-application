@@ -46,11 +46,14 @@ class ImportProductRow(BaseModel):
     brand_name: Optional[str] = None
     manufacturer: Optional[str] = None
     category_slug: str
+    subcategory_slug: Optional[str] = None
     subcategory_name: Optional[str] = None
     product_type: str = "physical"
     model_number: Optional[str] = None
     sku: str
     barcode: Optional[str] = None
+    colour: Optional[str] = None
+    size: Optional[str] = None
     short_description: Optional[str] = None
     full_description: Optional[str] = None
     specifications: Dict[str, Any] = Field(default_factory=dict)
@@ -93,8 +96,9 @@ def _validate_import_items(db: Session, items: List[ImportProductRow]) -> dict:
         if row.mrp < 0 or (row.online_reference_price is not None and row.online_reference_price < 0):
             errors.append({"row": idx + 1, "sku": sku, "reason": "Negative price not allowed"})
             continue
-        if row.category_slug not in cats:
-            errors.append({"row": idx + 1, "sku": sku, "reason": f"Unknown category_slug '{row.category_slug}'"})
+        target_slug = (row.subcategory_slug or row.category_slug).strip()
+        if target_slug not in cats:
+            errors.append({"row": idx + 1, "sku": sku, "reason": f"Unknown category/subcategory slug '{target_slug}'"})
             continue
         if sku in existing_skus or sku in seen_skus:
             duplicates.append({"row": idx + 1, "sku": sku, "product_name": row.product_name})
@@ -167,7 +171,7 @@ def commit_bulk_import(
     now = datetime.now(timezone.utc)
     imported = 0
     for row in res["valid_rows"]:
-        cat = cats[row.category_slug]
+        cat = cats[(row.subcategory_slug or row.category_slug).strip()]
         brand_id = None
         if row.brand_name and row.brand_name.strip():
             b_key = row.brand_name.strip().lower()
@@ -245,6 +249,9 @@ def commit_bulk_import(
             sku=row.sku.strip(),
             barcode=row.barcode,
             title=row.pack_size or "Standard",
+            colour=row.colour,
+            size=row.size,
+            model_name=row.model_number,
             mrp=row.mrp,
             selling_price=shop_price,
             wholesale_price=row.wholesale_price,
@@ -530,6 +537,8 @@ async def upload_product_image(
     prod = db.get(Product, product_id)
     if not prod:
         raise HTTPException(status_code=404, detail="Product not found.")
+    if len(prod.images) >= 5:
+        raise HTTPException(status_code=400, detail="Maximum 5 images allowed per product.")
     storage_key, _sha256, _size = await save_uploaded_file(
         file, folder="products", allowed_extensions=ALLOWED_IMAGE_EXTENSIONS, is_private=False
     )
@@ -567,6 +576,26 @@ def delete_product_image(
     db.delete(img)
     db.commit()
     return {"message": "Image deleted"}
+
+
+@router.patch("/products/{product_id}/images/{image_id}/primary")
+def set_primary_product_image(
+    product_id: int,
+    image_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    prod = db.get(Product, product_id)
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    target = next((i for i in prod.images if i.id == image_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="Image not found for this product.")
+    for img in prod.images:
+        img.is_primary = (img.id == image_id)
+        img.image_type = "primary" if img.id == image_id else "gallery"
+    db.commit()
+    return {"id": target.id, "is_primary": True}
 
 
 @router.get("/image-dashboard")
@@ -619,4 +648,71 @@ def get_image_management_dashboard(
             {"id": p.id, "sku": p.sku, "name": p.name, "category_id": p.category_id}
             for p in prods if len(p.images) == 0
         ][:50],
+    }
+
+
+@router.post("/import/xlsx")
+async def import_xlsx_file(
+    file: UploadFile = File(...),
+    commit: bool = False,
+    request: Request = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    import openpyxl
+    content = await file.read()
+    wb = openpyxl.load_workbook(io.BytesIO(content), read_only=True, data_only=True)
+    ws = wb.active
+    rows_iter = ws.iter_rows(values_only=True)
+    headers = [str(h or "").strip() for h in next(rows_iter, [])]
+    items: List[ImportProductRow] = []
+    for raw in rows_iter:
+        row = dict(zip(headers, raw))
+        sku = str(row.get("sku") or "").strip()
+        name = str(row.get("product_name") or "").strip()
+        if not sku and not name:
+            continue
+        raw_price = row.get("retail_price") or row.get("shop_selling_price")
+        raw_mrp = row.get("mrp")
+        items.append(ImportProductRow(
+            product_name=name,
+            brand_name=str(row.get("brand") or row.get("brand_name") or "").strip() or None,
+            category_slug=str(row.get("category_slug") or "").strip(),
+            subcategory_slug=str(row.get("subcategory_slug") or "").strip() or None,
+            model_number=str(row.get("model_number") or "").strip() or None,
+            sku=sku,
+            colour=str(row.get("colour") or "").strip() or None,
+            size=str(row.get("size") or "").strip() or None,
+            short_description=str(row.get("description") or row.get("short_description") or "").strip() or None,
+            mrp=Decimal(str(raw_mrp)) if raw_mrp not in (None, "", "None") else Decimal("0.00"),
+            shop_selling_price=Decimal(str(raw_price)) if raw_price not in (None, "", "None") else Decimal("0.00"),
+            pack_size=str(row.get("quantity") or row.get("pack_size") or "").strip() or None,
+        ))
+    payload = BulkImportPayload(source_format="xlsx", items=items)
+    if commit:
+        return commit_bulk_import(payload, request, db, admin)
+    return preview_bulk_import(payload, db, admin)
+
+
+@router.get("/summary")
+def get_catalogue_summary(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    prods = db.execute(select(Product).options(selectinload(Product.images))).scalars().all()
+    batches = db.execute(select(ProductImportBatch)).scalars().all()
+    total_products = len(prods)
+    published_products = sum(1 for p in prods if p.publication_status == "published" and p.status == "active")
+    draft_products = sum(1 for p in prods if p.publication_status == "draft" or p.status == "draft")
+    without_images = sum(1 for p in prods if len(p.images) == 0)
+    without_confirmed_prices = sum(1 for p in prods if p.verification_status != "verified" or (p.selling_price or 0) <= 0)
+    return {
+        "total_products": total_products,
+        "published_products": published_products,
+        "draft_products": draft_products,
+        "without_images": without_images,
+        "without_confirmed_prices": without_confirmed_prices,
+        "duplicate_skips_total": sum(b.skipped_duplicate_count for b in batches),
+        "failed_imports_total": sum(b.failed_count for b in batches),
+        "import_batches": len(batches),
     }
