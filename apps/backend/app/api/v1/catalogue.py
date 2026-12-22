@@ -648,3 +648,22 @@ def add_review(
     product.rating_count = int(cnt or 0)
     db.commit()
     return {"id": rev.id, "message": "Review submitted"}
+
+
+@router.get("/bff/storefront")
+def bff_storefront(
+    db: Session = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
+):
+    from app.api.v1.settings import get_public_settings
+
+    pub_settings = get_public_settings(db=db)
+    cats = list_categories(include_inactive=False, db=db)
+    featured = list_products(featured=True, page=1, page_size=8, db=db, current_user=current_user)
+    deals = list_products(deals=True, page=1, page_size=8, db=db, current_user=current_user)
+    return {
+        "settings": pub_settings,
+        "categories": cats.get("categories", []),
+        "featured": featured.get("items", []),
+        "deals": deals.get("items", []),
+    }
