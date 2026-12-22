@@ -272,26 +272,29 @@ export default function CheckoutPage() {
                 <div className="text-xs text-brand-muted">Delivered to your address</div>
               </div>
             </button>
-            <button
-              type="button"
-              onClick={() => setFulfilmentType("store_pickup")}
-              className={`p-4 rounded-xl border text-left flex items-center gap-3 ${fulfilmentType === "store_pickup" ? "border-brand-primary bg-blue-50" : "border-slate-200"}`}
+            <div
+              className={`p-4 rounded-xl border text-left flex items-start gap-3 ${fulfilmentType === "store_pickup" ? "border-brand-primary bg-blue-50" : "border-slate-200"}`}
             >
-              <Store className="w-5 h-5 text-brand-primary" />
-              <div>
-                <div className="font-semibold text-sm">Physical Store Pickup</div>
-                <div className="text-xs text-brand-muted">Zero delivery fee • Collect at Yaranadahalli store</div>
-                <a
-                  href={settings?.google_maps_url || "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7"}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={(e) => e.stopPropagation()}
-                  className="inline-block text-[11px] text-brand-primary font-semibold hover:underline mt-1"
-                >
-                  Directions on Google Maps →
-                </a>
-              </div>
-            </button>
+              <button
+                type="button"
+                onClick={() => setFulfilmentType("store_pickup")}
+                className="flex items-start gap-3 text-left flex-1"
+              >
+                <Store className="w-5 h-5 text-brand-primary shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-semibold text-sm">Physical Store Pickup</div>
+                  <div className="text-xs text-brand-muted">Zero delivery fee • Collect at Yaranadahalli store</div>
+                </div>
+              </button>
+              <a
+                href={settings?.google_maps_url || "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7"}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 text-[11px] text-brand-primary font-semibold hover:underline mt-0.5"
+              >
+                Maps →
+              </a>
+            </div>
           </div>
         </Card>
 
@@ -351,7 +354,10 @@ export default function CheckoutPage() {
         )}
 
         <Card className="p-5 space-y-3">
-          <h2 className="font-semibold text-brand-navy flex items-center gap-2"><CreditCard className="w-4 h-4 text-brand-primary" /> 4. Payment Method</h2>
+          <h2 className="font-semibold text-brand-navy flex items-center gap-2">
+            <CreditCard className="w-4 h-4 text-brand-primary" />{" "}
+            {fulfilmentType === "home_delivery" ? "4. Payment Method" : "3. Payment Method"}
+          </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
             {[
               { id: "upi_qr", label: "UPI QR Code (Scan & Enter UTR)" },
@@ -374,13 +380,13 @@ export default function CheckoutPage() {
         <Card className="p-5 space-y-4 sticky top-24">
           <h2 className="font-bold text-lg text-brand-navy">Order Summary</h2>
           <div className="space-y-2 text-sm">
-            <div className="flex justify-between"><span>Items ({cart?.items?.length || 0})</span><span>₹{cart?.subtotal || 0}</span></div>
-            <div className="flex justify-between text-brand-success"><span>Discount</span><span>- ₹{cart?.discount_amount || 0}</span></div>
-            <div className="flex justify-between"><span>GST</span><span>₹{cart?.tax_amount || 0}</span></div>
-            <div className="flex justify-between"><span>Delivery</span><span>{fulfilmentType === "store_pickup" ? "FREE" : `₹${cart?.delivery_charge || 0}`}</span></div>
+            <div className="flex justify-between"><span>Items ({cart?.items?.length || 0})</span><span>₹{Number(cart?.subtotal || 0).toFixed(2)}</span></div>
+            <div className="flex justify-between text-brand-success"><span>Discount</span><span>- ₹{Number(cart?.discount_amount || 0).toFixed(2)}</span></div>
+            <div className="flex justify-between"><span>GST</span><span>₹{Number(cart?.tax_amount || 0).toFixed(2)}</span></div>
+            <div className="flex justify-between"><span>Delivery</span><span>{fulfilmentType === "store_pickup" ? "FREE" : `₹${Number(cart?.delivery_charge || 0).toFixed(2)}`}</span></div>
             <div className="flex justify-between font-bold text-base text-brand-navy border-t pt-3">
               <span>Total Payable</span>
-              <span>₹{cart?.total_amount || 0}</span>
+              <span>₹{Number(cart?.total_amount || 0).toFixed(2)}</span>
             </div>
           </div>
           <Button type="submit" size="lg" className="w-full" disabled={submitting || !cart?.items?.length}>

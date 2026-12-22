@@ -4,6 +4,10 @@ import React, { useState } from "react";
 
 const CATEGORY_FILE_MAP: [string, string][] = [
   ["bangles", "bangles"],
+  ["jewel", "bangles"],
+  ["necklace", "bangles"],
+  ["earring", "bangles"],
+  ["bridal", "bangles"],
   ["beauty", "beauty"],
   ["hygiene", "hygiene"],
   ["pooja", "pooja"],
@@ -31,7 +35,13 @@ function getStudioImage(categoryName?: string | null): string {
 
 export function resolveMediaUrl(url?: string | null): string | null {
   if (!url) return null;
-  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/images/")) {
+  if (
+    url.startsWith("http://") ||
+    url.startsWith("https://") ||
+    url.startsWith("/images/") ||
+    url.startsWith("/media/product-images/") ||
+    url.startsWith("/media/public/product-images/")
+  ) {
     return url;
   }
   const apiUrl = process.env.NEXT_PUBLIC_API_URL || "/api/v1";

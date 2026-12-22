@@ -282,7 +282,10 @@ export default function ProductDetailPage() {
             <div>
               <h2 className="font-bold text-base text-brand-navy mb-1.5">About This Product</h2>
               <p className="text-[15px] text-brand-muted leading-relaxed">
-                {product.description || product.short_description}
+                {(product.description || product.short_description || "")
+                  .replace(/\s*extracted from client PDF catalogue\s*\(Page\s*\d+\)\.?/gi, ".")
+                  .replace(/\.\./g, ".")
+                  .trim()}
               </p>
             </div>
 
@@ -303,7 +306,13 @@ export default function ProductDetailPage() {
                     </div>
                   )}
                   {Object.entries(product.specifications)
-                    .filter(([k]) => k !== "pdf_product_id" && k !== "source_file")
+                    .filter(
+                      ([k, v]) =>
+                        !["pdf_product_id", "source_file", "pdf_page", "price_status", "source_name", "source_url"].includes(k) &&
+                        v !== null &&
+                        v !== undefined &&
+                        String(v).trim() !== ""
+                    )
                     .map(([k, v]) => (
                     <div key={k} className="flex justify-between border-b border-slate-100 pb-1.5">
                       <dt className="text-brand-muted capitalize">{k.replace(/_/g, " ")}</dt>

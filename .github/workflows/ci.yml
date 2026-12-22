@@ -1,0 +1,43 @@
+name: Enterprise CI & Regression Gate
+
+on:
+  push:
+    branches: [main, feature/ecommerce-platform]
+  pull_request:
+    branches: [main]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install backend dependencies
+        run: pip install -r requirements.txt
+      - name: Run isolated backend regression suite
+        env:
+          DATABASE_URL: sqlite:///./test_enterprise.db
+          OTP_TEST_MODE: "true"
+          PAYMENT_TEST_MODE: "true"
+        run: pytest tests/test_enterprise_backend.py -v
+
+  gateway-and-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install workspace dependencies
+        run: npm ci
+      - name: Build & test Express API Gateway
+        run: |
+          npm run build:gateway
+          npm run test:gateway
+      - name: TypeScript typecheck (Next.js Web)
+        run: npx --workspace=apps/web tsc --noEmit

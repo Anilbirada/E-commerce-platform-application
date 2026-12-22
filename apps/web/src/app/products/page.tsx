@@ -1,7 +1,7 @@
 "use client";
 
-import React, { Suspense, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import React, { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { Grid, List } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -10,6 +10,7 @@ import { CategorySidebar } from "@/components/CategorySidebar";
 import { EmptyState, ErrorState, LoadingState, Button } from "@/components/ui/DesignSystem";
 
 function ProductsContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const q = searchParams.get("q") || "";
   const urlCat = searchParams.get("category") || searchParams.get("category_slug") || "";
@@ -18,6 +19,11 @@ function ProductsContent() {
   const [view, setView] = useState<"grid" | "list">("grid");
   const [selectedCategory, setSelectedCategory] = useState(urlCat);
   const [maxPrice, setMaxPrice] = useState("");
+
+  useEffect(() => {
+    setSelectedCategory(urlCat);
+    setPage(1);
+  }, [urlCat, q]);
 
   const params = new URLSearchParams();
   if (q) params.set("q", q);
@@ -34,14 +40,24 @@ function ProductsContent() {
 
   const items = data?.items || [];
   const total = data?.total || 0;
+  const activeHeading = q
+    ? `Search results for "${q}"`
+    : selectedCategory
+    ? selectedCategory.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase())
+    : "All Retail Products";
 
   return (
     <div className="max-w-[1440px] mx-auto px-4 py-8 flex flex-col lg:flex-row gap-7">
       <CategorySidebar
         activeSlug={selectedCategory}
         onSelectCategory={(slug) => {
-          setSelectedCategory((prev) => (prev === slug ? "" : slug));
+          const next = selectedCategory === slug ? "" : slug;
+          setSelectedCategory(next);
           setPage(1);
+          const nextParams = new URLSearchParams();
+          if (q) nextParams.set("q", q);
+          if (next) nextParams.set("category_slug", next);
+          router.replace(nextParams.toString() ? `/products?${nextParams.toString()}` : "/products", { scroll: false });
         }}
       />
 
@@ -49,7 +65,7 @@ function ProductsContent() {
         <div className="bg-white rounded-2xl border border-slate-200/80 shadow-card p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 mb-6">
           <div>
             <h1 className="text-2xl font-extrabold text-brand-navy">
-              {q ? `Search results for "${q}"` : "All Retail Products"}
+              {activeHeading}
             </h1>
             <p className="text-sm text-brand-muted mt-0.5">{total} verified products available</p>
           </div>

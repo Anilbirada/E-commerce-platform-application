@@ -227,7 +227,7 @@ export default function HomePage() {
           </div>
           <div>
             <div className="font-bold text-sm sm:text-base text-[#153E75]">Verified Secure Payments</div>
-            <div className="text-xs sm:text-sm text-slate-500">UPI QR, Cards, NetBanking &amp; Cash on Delivery</div>
+            <div className="text-xs sm:text-sm text-slate-500">UPI QR Code &amp; Cash on Delivery / Pay at Store</div>
           </div>
         </Card>
       </section>

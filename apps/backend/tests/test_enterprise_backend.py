@@ -654,3 +654,26 @@ def test_adhya_settings_upi_qr_printing_rules_and_customer_classification(client
         json={"customer_type": "wholesale"},
     )
     assert cls_res.status_code == 200 and cls_res.json()["customer_type"] == "wholesale"
+
+
+def test_security_headers_health_database_and_bff_storefront(client: TestClient):
+    from app.core.config import Settings
+
+    # Regression for BUG-010: Security headers & /health/database
+    r_db = client.get("/health/database")
+    assert r_db.status_code == 200
+    assert r_db.json() == {"status": "healthy", "database": "connected"}
+    assert r_db.headers.get("x-content-type-options") == "nosniff"
+    assert r_db.headers.get("x-frame-options") == "DENY"
+    assert r_db.headers.get("referrer-policy") == "strict-origin-when-cross-origin"
+
+    # /api/v1/bff/storefront direct FastAPI aggregation
+    r_bff = client.get("/api/v1/bff/storefront")
+    assert r_bff.status_code == 200
+    data = r_bff.json()
+    assert data["settings"]["legal_business_name"] == "ADHYA FANCY GENERAL STORE"
+    assert len(data["categories"]) == 16
+
+    # Production SQLite fallback guard
+    with pytest.raises(ValueError):
+        _ = Settings(APP_ENV="production", DATABASE_URL="sqlite:///./forbidden.db").normalized_database_url
