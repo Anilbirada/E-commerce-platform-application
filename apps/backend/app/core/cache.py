@@ -68,14 +68,18 @@ def cache_set(key: str, value: Any, ttl_seconds: int = 60) -> None:
 
 
 def cache_invalidate_prefix(prefix: str) -> None:
+    prefixes = [prefix]
+    if prefix in {"products:public:", "categories:", "settings:"}:
+        prefixes.append("bff:")
     r = _get_redis()
     if r is not None:
         try:
-            for k in r.scan_iter(match=f"{prefix}*"):
-                r.delete(k)
+            for pfx in prefixes:
+                for k in r.scan_iter(match=f"{pfx}*"):
+                    r.delete(k)
         except Exception:
             pass
     with _lock:
-        keys = [k for k in _mem_store if k.startswith(prefix)]
+        keys = [k for k in _mem_store if any(k.startswith(pfx) for pfx in prefixes)]
         for k in keys:
             _mem_store.pop(k, None)

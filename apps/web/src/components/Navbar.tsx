@@ -33,7 +33,7 @@ export function Navbar() {
   const [pinInput, setPinInput] = useState("");
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
-  const { user, deliveryPin, setDeliveryPin } = useAuthStore();
+  const { user, accessToken, guestToken, deliveryPin, setDeliveryPin } = useAuthStore();
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQ(search.trim()), 250);
@@ -53,16 +53,19 @@ export function Navbar() {
   const { data: settings } = useQuery({
     queryKey: ["public-settings"],
     queryFn: () => apiFetch("/settings"),
+    staleTime: 5 * 60_000,
   });
 
   const { data: cartData } = useQuery({
     queryKey: ["cart"],
     queryFn: () => apiFetch("/cart"),
+    enabled: Boolean(user || accessToken || guestToken),
   });
 
   const { data: catsData } = useQuery({
     queryKey: ["categories"],
     queryFn: () => apiFetch("/categories"),
+    staleTime: 5 * 60_000,
   });
 
   const { data: suggestData } = useQuery({

@@ -14,6 +14,7 @@ export function Footer() {
   const { data: settings } = useQuery({
     queryKey: ["public-settings"],
     queryFn: () => apiFetch("/settings"),
+    staleTime: 5 * 60_000,
   });
 
   const storeName =

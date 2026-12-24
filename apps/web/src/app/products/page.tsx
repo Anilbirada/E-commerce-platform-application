@@ -7,7 +7,7 @@ import { Grid, List } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ProductCard } from "@/components/ProductCard";
 import { CategorySidebar } from "@/components/CategorySidebar";
-import { EmptyState, ErrorState, LoadingState, Button } from "@/components/ui/DesignSystem";
+import { EmptyState, ErrorState, LoadingState, ProductGridSkeleton, Button } from "@/components/ui/DesignSystem";
 
 function ProductsContent() {
   const router = useRouter();
@@ -117,7 +117,7 @@ function ProductsContent() {
         </div>
 
         {isLoading ? (
-          <LoadingState label="Loading products..." />
+          <ProductGridSkeleton count={9} cols="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" />
         ) : error ? (
           <ErrorState message={(error as Error).message} onRetry={() => refetch()} />
         ) : items.length === 0 ? (

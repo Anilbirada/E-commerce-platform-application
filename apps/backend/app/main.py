@@ -1,10 +1,15 @@
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
+import threading
+import time
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
+
+logger = logging.getLogger("adhya.perf")
 
 from app.core.config import get_settings
 from app.core.database import Base, SessionLocal, engine
@@ -117,15 +122,42 @@ def _ensure_catalogue_columns() -> None:
                         conn.execute(text(sql))
 
 
-@asynccontextmanager
-async def lifespan(_app: FastAPI):
-    Base.metadata.create_all(bind=engine)
-    _ensure_catalogue_columns()
+def _is_postgres_schema_ready() -> bool:
+    """Fast 1-query check so PostgreSQL cold starts skip redundant 70-table DDL/seeding introspection."""
+    if settings.normalized_database_url.startswith("sqlite"):
+        return False
+    try:
+        with engine.connect() as conn:
+            row = conn.execute(text("SELECT 1 FROM business_settings LIMIT 1")).first()
+            return row is not None
+    except Exception:
+        return False
+
+
+def _prewarm_storefront_cache() -> None:
+    """Warm public storefront caches in a background thread right after startup."""
     db = SessionLocal()
     try:
-        seed_initial_data(db)
+        catalogue.bff_storefront(db=db, current_user=None)
+    except Exception as exc:
+        logger.debug("Cache prewarm skipped: %s", exc)
     finally:
         db.close()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    t0 = time.perf_counter()
+    if not _is_postgres_schema_ready():
+        Base.metadata.create_all(bind=engine)
+        _ensure_catalogue_columns()
+        db = SessionLocal()
+        try:
+            seed_initial_data(db)
+        finally:
+            db.close()
+    threading.Thread(target=_prewarm_storefront_cache, daemon=True).start()
+    logger.info("FastAPI startup completed in %.1fms", (time.perf_counter() - t0) * 1000)
     yield
 
 
@@ -142,13 +174,40 @@ app = FastAPI(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
+PUBLIC_CACHEABLE_PREFIXES = (
+    "/api/v1/bff/storefront",
+    "/api/v1/categories",
+    "/api/v1/settings",
+    "/api/v1/products",
+    "/api/v1/brands",
+)
+
+
 @app.middleware("http")
-async def add_security_headers(request: Request, call_next):
+async def add_security_and_perf_headers(request: Request, call_next):
+    t0 = time.perf_counter()
     response = await call_next(request)
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+    response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
+    response.headers["Server-Timing"] = f"app;dur={elapsed_ms:.1f}"
+
+    if elapsed_ms > 500.0:
+        logger.warning("Slow API request: %s %s took %.1fms (status=%s)", request.method, request.url.path, elapsed_ms, response.status_code)
+
+    path = request.url.path
+    if (
+        request.method == "GET"
+        and response.status_code == 200
+        and not request.headers.get("authorization")
+        and any(path == p or path.startswith(p + "/") for p in PUBLIC_CACHEABLE_PREFIXES)
+    ):
+        response.headers.setdefault("Cache-Control", "public, max-age=15, stale-while-revalidate=60")
+    elif path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
     return response
 
 

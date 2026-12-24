@@ -58,15 +58,38 @@ export async function apiFetch<T = any>(
     headers.set("X-Guest-Token", guestToken);
   }
 
-  let res: Response;
-  try {
-    res = await fetch(`${API_BASE}${path}`, {
-      ...options,
-      headers,
-    });
-  } catch {
-    throw new Error("Network error: Unable to reach the server. Please check your connection.");
+  const method = (options.method || "GET").toUpperCase();
+  const maxAttempts = method === "GET" ? 2 : 1;
+  const timeoutMs = method === "GET" ? 25_000 : 30_000;
+
+  let lastErr: unknown = null;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${API_BASE}${path}`, {
+        ...options,
+        headers,
+        signal: options.signal || controller.signal,
+      });
+      clearTimeout(timer);
+      if (attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+      return parseSafeJson<T>(res);
+    } catch (err) {
+      clearTimeout(timer);
+      lastErr = err;
+      if (attempt < maxAttempts) {
+        await new Promise((r) => setTimeout(r, 800));
+        continue;
+      }
+    }
   }
 
-  return parseSafeJson<T>(res);
+  if (lastErr instanceof DOMException && lastErr.name === "AbortError") {
+    throw new Error("Server is waking up and took too long to respond. Please tap Try Again.");
+  }
+  throw new Error("Network error: Unable to reach the server. Please check your connection.");
 }

@@ -91,11 +91,15 @@ def list_categories(
 
 @router.get("/categories/{slug}")
 def get_category(slug: str, db: Session = Depends(get_db)):
+    cache_key = f"categories:slug:{slug}"
+    cached = cache_get(cache_key)
+    if cached is not None:
+        return cached
     cat = db.execute(select(Category).where(Category.slug == slug)).scalar_one_or_none()
     if not cat:
         raise HTTPException(status_code=404, detail="Category not found.")
     subcats = db.execute(select(Category).where(Category.parent_id == cat.id, Category.is_active == True)).scalars().all()
-    return {
+    result = {
         "id": cat.id,
         "name": cat.name,
         "slug": cat.slug,
@@ -105,6 +109,8 @@ def get_category(slug: str, db: Session = Depends(get_db)):
         "seo_description": cat.seo_description,
         "subcategories": [{"id": s.id, "name": s.name, "slug": s.slug} for s in subcats],
     }
+    cache_set(cache_key, result, ttl_seconds=300)
+    return result
 
 
 @router.post("/categories", status_code=status.HTTP_201_CREATED)
@@ -181,8 +187,13 @@ class BrandCreate(BaseModel):
 
 @router.get("/brands")
 def list_brands(db: Session = Depends(get_db)):
+    cached = cache_get("brands:active")
+    if cached is not None:
+        return cached
     brands = db.execute(select(Brand).where(Brand.is_active == True).order_by(Brand.name)).scalars().all()
-    return {"brands": [{"id": b.id, "name": b.name, "slug": b.slug, "logo_url": b.logo_url} for b in brands]}
+    result = {"brands": [{"id": b.id, "name": b.name, "slug": b.slug, "logo_url": b.logo_url} for b in brands]}
+    cache_set("brands:active", result, ttl_seconds=300)
+    return result
 
 
 @router.post("/brands", status_code=status.HTTP_201_CREATED)
@@ -198,6 +209,7 @@ def create_brand(
     db.add(brand)
     db.commit()
     db.refresh(brand)
+    cache_invalidate_prefix("brands:")
     return {"id": brand.id, "slug": brand.slug}
 
 
@@ -758,13 +770,24 @@ def bff_storefront(
 ):
     from app.api.v1.settings import get_public_settings
 
+    include_wholesale = _can_view_wholesale(current_user)
+    if not include_wholesale:
+        cached = cache_get("bff:storefront:public")
+        if cached is not None:
+            return cached
+
     pub_settings = get_public_settings(db=db)
     cats = list_categories(include_inactive=False, db=db)
     featured = list_products(featured=True, page=1, page_size=8, db=db, current_user=current_user)
     deals = list_products(deals=True, page=1, page_size=8, db=db, current_user=current_user)
-    return {
+    trending = list_products(trending=True, page=1, page_size=8, db=db, current_user=current_user)
+    result = {
         "settings": pub_settings,
         "categories": cats.get("categories", []),
         "featured": featured.get("items", []),
         "deals": deals.get("items", []),
+        "trending": trending.get("items", []),
     }
+    if not include_wholesale:
+        cache_set("bff:storefront:public", result, ttl_seconds=60)
+    return result

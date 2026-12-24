@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import { ProductCard } from "@/components/ProductCard";
 import { CategorySidebar } from "@/components/CategorySidebar";
-import { Button, EmptyState, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
+import { Button, EmptyState, ErrorState, ProductGridSkeleton } from "@/components/ui/DesignSystem";
 
 export default function CategoryPage() {
   const { slug } = useParams<{ slug: string }>();
@@ -41,7 +41,7 @@ export default function CategoryPage() {
 
       <div className="flex-1 min-w-0 space-y-6">
         {catLoading || prodLoading ? (
-          <LoadingState label="Loading category..." />
+          <ProductGridSkeleton count={8} cols="grid-cols-1 sm:grid-cols-2 xl:grid-cols-3" />
         ) : error ? (
           <ErrorState message={(error as Error).message} onRetry={() => refetch()} />
         ) : (
