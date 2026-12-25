@@ -22,7 +22,15 @@ from app.models.commerce import (
     OrderStatusHistory,
 )
 from app.models.customer import BusinessProfile
-from app.models.delivery import DeliveryArea, PickupRecord, Shipment, ShippingZone
+from app.models.delivery import (
+    BengaluruLocality,
+    BengaluruZone,
+    DeliveryArea,
+    DeliverySetting,
+    PickupRecord,
+    Shipment,
+    ShippingZone,
+)
 from app.models.inventory import Inventory, StockLocation, StockMovement
 
 router = APIRouter(tags=["Cart, Coupons & Checkout"])
@@ -116,14 +124,24 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
                     discount = min(subtotal, coupon.discount_value)
                 coupon_info = {"code": coupon.code, "discount_amount": float(discount)}
 
+    ds = db.execute(select(DeliverySetting)).scalar_one_or_none()
+    min_order_val = ds.minimum_order_value if ds else Decimal("500.00")
+    min_enabled = ds.home_delivery_minimum_enabled if ds else True
+    free_enabled = ds.free_delivery_enabled if ds else True
+    configured_charge = ds.delivery_charge if ds else Decimal("0.00")
+    store_pickup_enabled = ds.store_pickup_enabled if ds else True
+
+    # Eligible merchandise subtotal = subtotal after product/coupon discounts, before GST & delivery
+    eligible_subtotal = max(Decimal("0.00"), subtotal - discount)
+    home_delivery_eligible = (not min_enabled) or (eligible_subtotal >= min_order_val)
+    remaining_for_home_delivery = max(Decimal("0.00"), min_order_val - eligible_subtotal) if min_enabled else Decimal("0.00")
+
     delivery_charge = Decimal("0.00")
-    if fulfilment_type == "home_delivery" and subtotal > 0:
-        zone = db.execute(select(ShippingZone).where(ShippingZone.is_active == True)).scalar_one_or_none()
-        if zone:
-            if zone.free_shipping_above is not None and subtotal >= zone.free_shipping_above:
-                delivery_charge = Decimal("0.00")
-            else:
-                delivery_charge = zone.base_charge
+    if fulfilment_type == "home_delivery" and eligible_subtotal > 0:
+        if home_delivery_eligible:
+            delivery_charge = Decimal("0.00") if free_enabled else configured_charge
+        else:
+            delivery_charge = Decimal("0.00")
 
     total = max(Decimal("0.00"), subtotal - discount + tax_total + delivery_charge)
     return {
@@ -134,9 +152,18 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
         "coupon": coupon_info,
         "subtotal": float(subtotal),
         "discount_amount": float(discount),
+        "eligible_subtotal": float(eligible_subtotal),
         "tax_amount": float(tax_total),
         "delivery_charge": float(delivery_charge),
         "total_amount": float(total),
+        "delivery_policy": {
+            "minimum_order_value": float(min_order_val),
+            "home_delivery_minimum_enabled": min_enabled,
+            "home_delivery_eligible": home_delivery_eligible,
+            "remaining_amount": float(remaining_for_home_delivery),
+            "free_delivery_qualified": home_delivery_eligible and free_enabled and eligible_subtotal > 0,
+            "store_pickup_enabled": store_pickup_enabled,
+        },
     }
 
 
@@ -385,6 +412,35 @@ def place_order(
 
     totals = _calculate_cart_totals(db, cart, user, fulfilment_type=payload.fulfilment_type)
 
+    # Feature 3: Strict backend enforcement of ₹500 minimum order value for Home Delivery
+    policy = totals["delivery_policy"]
+    if payload.fulfilment_type == "home_delivery" and policy["home_delivery_minimum_enabled"] and not policy["home_delivery_eligible"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=(
+                f"Minimum order value for home delivery is ₹{int(policy['minimum_order_value'])}. "
+                f"You need to add products worth ₹{policy['remaining_amount']:.2f} to qualify for free home delivery, or choose Store Pickup."
+            ),
+        )
+
+    # Feature 4 & 5: Authoritative Bengaluru zone-locality-PIN validation on checkout
+    shipping_snap = dict(payload.shipping_address or {})
+    if payload.fulfilment_type == "home_delivery" and shipping_snap.get("locality_id"):
+        loc = db.get(BengaluruLocality, int(shipping_snap["locality_id"]))
+        if not loc or not loc.is_active:
+            raise HTTPException(status_code=400, detail="Selected Bengaluru locality is invalid or inactive.")
+        if shipping_snap.get("zone_id") and int(shipping_snap["zone_id"]) != loc.zone_id:
+            raise HTTPException(status_code=400, detail="Selected locality does not belong to the chosen Bengaluru zone.")
+        pin = str(shipping_snap.get("pin_code") or shipping_snap.get("pincode") or "").strip()
+        allowed = {loc.pincode.strip()} | {p.strip() for p in (loc.additional_pincodes or "").split(",") if p.strip()}
+        if pin and pin not in allowed:
+            raise HTTPException(status_code=400, detail=f"PIN code '{pin}' does not match {loc.locality_name}.")
+        zone = db.get(BengaluruZone, loc.zone_id)
+        shipping_snap["zone_id"] = loc.zone_id
+        shipping_snap["zone_name"] = zone.zone_name if zone else None
+        shipping_snap["locality_name"] = loc.locality_name
+        shipping_snap["pin_code"] = pin or loc.pincode
+
     # Transactional inventory reservation with row-level lock
     primary_loc = db.execute(
         select(StockLocation).where(StockLocation.is_primary == True).with_for_update()
@@ -476,8 +532,8 @@ def place_order(
         delivery_charge=Decimal(str(totals["delivery_charge"])),
         total_amount=Decimal(str(totals["total_amount"])),
         coupon_code=cart.coupon_code,
-        shipping_address_snapshot=payload.shipping_address,
-        billing_address_snapshot=payload.billing_address or payload.shipping_address,
+        shipping_address_snapshot=shipping_snap,
+        billing_address_snapshot=payload.billing_address or shipping_snap,
         customer_notes=payload.customer_notes,
         po_reference=payload.po_reference,
     )

@@ -18,6 +18,11 @@ import {
   ReportsAndHealthPanel,
 } from "@/components/admin/EnterpriseModules";
 import { ProductManager } from "@/components/admin/ProductManager";
+import {
+  BrandManagerPanel,
+  CategorySubcategoryManagerPanel,
+  DeliveryPolicyAndZonesPanel,
+} from "@/components/admin/BrandAndCategoryManagers";
 
 export default function AdminPortalPage() {
   const router = useRouter();
@@ -449,9 +454,11 @@ export default function AdminPortalPage() {
       {tab === "invoices" && <InvoicesPanel />}
       {tab === "pricing" && <PricingManagerPanel />}
       {tab === "coupons" && <CouponsPanel />}
-      {(tab === "suppliers" || tab === "brands") && <SuppliersAndBrandsPanel mode={tab} />}
+      {tab === "brands" && <BrandManagerPanel />}
+      {tab === "categories" && <CategorySubcategoryManagerPanel />}
+      {tab === "suppliers" && <SuppliersAndBrandsPanel mode="suppliers" />}
       {(tab === "reports" || tab === "audit" || tab === "health") && <ReportsAndHealthPanel mode={tab} />}
-      {(tab === "categories" || tab === "customized" || tab === "staff" || tab === "wholesale" || tab === "refunds") && (
+      {(tab === "customized" || tab === "staff" || tab === "wholesale" || tab === "refunds") && (
         <Card className="p-6 space-y-2">
           <h2 className="text-xl font-extrabold text-[#102A56] capitalize">{tab} Management</h2>
           <p className="text-sm text-slate-600">
@@ -459,14 +466,11 @@ export default function AdminPortalPage() {
               ? "Manage refund requests and payment reconciliations in the Payments & Refunds section."
               : tab === "wholesale"
               ? "Manage wholesale customers and B2B classifications in Customers & Product Pricing."
-              : tab === "categories"
-              ? "All 103 categories & subcategories are active in PostgreSQL. Use PDF & Bulk Import or Products to manage category assignments."
               : "Use the corresponding operational module or RBAC API endpoints to manage records."}
           </p>
           <div className="pt-2 flex gap-2">
             {tab === "refunds" && <Button size="sm" onClick={() => setTab("payments")}>Open Payments &amp; Refunds</Button>}
             {tab === "wholesale" && <Button size="sm" onClick={() => setTab("customers")}>Open Customers &amp; B2B</Button>}
-            {tab === "categories" && <Button size="sm" onClick={() => setTab("catalogue")}>Open Catalogue Manager</Button>}
           </div>
         </Card>
       )}
@@ -832,7 +836,9 @@ export default function AdminPortalPage() {
       )}
 
       {tab === "delivery" && (
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div className="space-y-6">
+          <DeliveryPolicyAndZonesPanel />
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-6 space-y-4">
             <h2 className="font-bold text-lg text-brand-navy">Add Serviceable PIN Code</h2>
             <p className="text-xs text-brand-muted">Only configured 6-digit Indian PIN codes are accepted for home delivery.</p>
@@ -917,6 +923,7 @@ export default function AdminPortalPage() {
               ))}
             </div>
           </Card>
+        </div>
         </div>
       )}
 

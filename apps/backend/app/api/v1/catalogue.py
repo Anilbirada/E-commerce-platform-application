@@ -1,7 +1,7 @@
 from decimal import Decimal
 import re
 from typing import Any, Dict, List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
@@ -146,6 +146,7 @@ def create_category(
 
 class CategoryUpdate(BaseModel):
     name: Optional[str] = None
+    parent_id: Optional[int] = None
     description: Optional[str] = None
     image_url: Optional[str] = None
     icon_name: Optional[str] = None
@@ -168,13 +169,93 @@ def update_category(
     if not cat:
         raise HTTPException(status_code=404, detail="Category not found.")
     updates = payload.model_dump(exclude_unset=True)
+    if "parent_id" in updates and updates["parent_id"] == category_id:
+        raise HTTPException(status_code=400, detail="Category cannot be its own parent.")
+    if "name" in updates and updates["name"] is not None:
+        clean = sanitize_plain_text(updates["name"]) or ""
+        if len(clean) < 2:
+            raise HTTPException(status_code=400, detail="Category name must be at least 2 characters.")
+        updates["name"] = clean
+    if "description" in updates and updates["description"] is not None:
+        updates["description"] = sanitize_plain_text(updates["description"])
     for k, v in updates.items():
         setattr(cat, k, v)
     record_audit_log(db, admin.id, "category.update", "category", str(cat.id), updates, request)
     db.commit()
     cache_invalidate_prefix("categories:")
     cache_invalidate_prefix("products:public:")
-    return {"id": cat.id, "name": cat.name, "slug": cat.slug, "is_active": cat.is_active}
+    return {"id": cat.id, "name": cat.name, "slug": cat.slug, "parent_id": cat.parent_id, "is_active": cat.is_active}
+
+
+@router.post("/categories/{category_id}/image")
+async def upload_category_image(
+    category_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("categories:manage")),
+):
+    from app.core.storage import ALLOWED_IMAGE_EXTENSIONS, save_uploaded_file
+
+    cat = db.get(Category, category_id)
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    storage_key, _, _ = await save_uploaded_file(
+        file, folder="categories", allowed_extensions=ALLOWED_IMAGE_EXTENSIONS, is_private=False
+    )
+    cat.image_url = f"/media/{storage_key}"
+    record_audit_log(db, admin.id, "category.image_upload", "category", str(cat.id), {"url": cat.image_url}, request)
+    db.commit()
+    cache_invalidate_prefix("categories:")
+    return {"id": cat.id, "image_url": cat.image_url}
+
+
+@router.delete("/categories/{category_id}")
+def delete_or_archive_category(
+    category_id: int,
+    request: Request,
+    reassign_to_category_id: Optional[int] = Query(default=None),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("categories:manage")),
+):
+    """Safe removal of a category/subcategory: blocks deletion if products exist unless reassigned."""
+    cat = db.get(Category, category_id)
+    if not cat:
+        raise HTTPException(status_code=404, detail="Category not found.")
+    child_count = db.execute(select(func.count(Category.id)).where(Category.parent_id == category_id)).scalar() or 0
+    if child_count > 0:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Cannot remove category with {child_count} active subcategories. Remove or move subcategories first.",
+        )
+    prod_count = db.execute(select(func.count(Product.id)).where(Product.category_id == category_id)).scalar() or 0
+    if prod_count > 0:
+        if reassign_to_category_id is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"{prod_count} product(s) are assigned to this subcategory. Provide reassign_to_category_id or deactivate instead.",
+            )
+        if reassign_to_category_id == category_id or not db.get(Category, reassign_to_category_id):
+            raise HTTPException(status_code=400, detail="Valid target category required for reassignment.")
+        prods = db.execute(select(Product).where(Product.category_id == category_id)).scalars().all()
+        for p in prods:
+            p.category_id = reassign_to_category_id
+        cat.is_active = False
+        record_audit_log(
+            db, admin.id, "category.archive_and_reassign", "category", str(cat.id),
+            {"reassigned_products": prod_count, "target_category_id": reassign_to_category_id}, request,
+        )
+        db.commit()
+        cache_invalidate_prefix("categories:")
+        cache_invalidate_prefix("products:public:")
+        return {"message": f"Reassigned {prod_count} product(s) and deactivated category.", "archived": True}
+
+    record_audit_log(db, admin.id, "category.delete", "category", str(cat.id), {"name": cat.name}, request)
+    db.delete(cat)
+    db.commit()
+    cache_invalidate_prefix("categories:")
+    cache_invalidate_prefix("products:public:")
+    return {"message": "Subcategory removed successfully.", "deleted": True}
 
 
 # ---------- Brands ----------
@@ -186,32 +267,161 @@ class BrandCreate(BaseModel):
     description: Optional[str] = None
 
 
+class BrandUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    logo_url: Optional[str] = None
+    is_active: Optional[bool] = None
+
+
 @router.get("/brands")
-def list_brands(db: Session = Depends(get_db)):
-    cached = cache_get("brands:active")
+def list_brands(include_inactive: bool = False, db: Session = Depends(get_db)):
+    cache_key = f"brands:list:{include_inactive}"
+    cached = cache_get(cache_key)
     if cached is not None:
         return cached
-    brands = db.execute(select(Brand).where(Brand.is_active == True).order_by(Brand.name)).scalars().all()
-    result = {"brands": [{"id": b.id, "name": b.name, "slug": b.slug, "logo_url": b.logo_url} for b in brands]}
-    cache_set("brands:active", result, ttl_seconds=300)
+    stmt = select(Brand).order_by(Brand.name)
+    if not include_inactive:
+        stmt = stmt.where(Brand.is_active == True)
+    brands = db.execute(stmt).scalars().all()
+    counts = dict(
+        db.execute(
+            select(Product.brand_id, func.count(Product.id))
+            .where(Product.brand_id.is_not(None))
+            .group_by(Product.brand_id)
+        ).all()
+    )
+    result = {
+        "brands": [
+            {
+                "id": b.id,
+                "name": b.name,
+                "slug": b.slug,
+                "logo_url": b.logo_url,
+                "description": b.description,
+                "is_active": b.is_active,
+                "product_count": int(counts.get(b.id, 0)),
+            }
+            for b in brands
+        ]
+    }
+    cache_set(cache_key, result, ttl_seconds=300)
     return result
 
 
 @router.post("/brands", status_code=status.HTTP_201_CREATED)
 def create_brand(
     payload: BrandCreate,
+    request: Request,
     db: Session = Depends(get_db),
     admin: User = Depends(require_permissions("products:manage")),
 ):
-    slug = payload.slug or _slugify(payload.name)
-    if db.execute(select(Brand).where(or_(Brand.slug == slug, Brand.name == payload.name.strip()))).scalar_one_or_none():
+    clean_name = sanitize_plain_text(payload.name) or ""
+    if len(clean_name) < 2:
+        raise HTTPException(status_code=400, detail="Brand name must be at least 2 characters.")
+    slug = payload.slug or _slugify(clean_name)
+    if db.execute(select(Brand).where(or_(Brand.slug == slug, func.lower(Brand.name) == clean_name.lower()))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Brand already exists.")
-    brand = Brand(name=payload.name.strip(), slug=slug, logo_url=payload.logo_url, description=payload.description)
+    brand = Brand(
+        name=clean_name,
+        slug=slug,
+        logo_url=payload.logo_url,
+        description=sanitize_plain_text(payload.description),
+    )
     db.add(brand)
+    db.flush()
+    record_audit_log(db, admin.id, "brand.create", "brand", str(brand.id), {"name": brand.name}, request)
     db.commit()
     db.refresh(brand)
     cache_invalidate_prefix("brands:")
-    return {"id": brand.id, "slug": brand.slug}
+    return {"id": brand.id, "name": brand.name, "slug": brand.slug, "is_active": brand.is_active}
+
+
+@router.patch("/brands/{brand_id}")
+def update_brand(
+    brand_id: int,
+    payload: BrandUpdate,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    brand = db.get(Brand, brand_id)
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    if "name" in updates and updates["name"] is not None:
+        clean_name = sanitize_plain_text(updates["name"]) or ""
+        if len(clean_name) < 2:
+            raise HTTPException(status_code=400, detail="Brand name must be at least 2 characters.")
+        dup = db.execute(
+            select(Brand).where(func.lower(Brand.name) == clean_name.lower(), Brand.id != brand_id)
+        ).scalar_one_or_none()
+        if dup:
+            raise HTTPException(status_code=409, detail="Another brand with this name already exists.")
+        brand.name = clean_name
+        brand.slug = _slugify(clean_name)
+        updates["name"] = clean_name
+    if "description" in updates:
+        brand.description = sanitize_plain_text(updates["description"])
+    if "logo_url" in updates:
+        brand.logo_url = updates["logo_url"]
+    if "is_active" in updates and updates["is_active"] is not None:
+        brand.is_active = updates["is_active"]
+    record_audit_log(db, admin.id, "brand.update", "brand", str(brand.id), updates, request)
+    db.commit()
+    cache_invalidate_prefix("brands:")
+    cache_invalidate_prefix("products:public:")
+    return {
+        "id": brand.id,
+        "name": brand.name,
+        "slug": brand.slug,
+        "description": brand.description,
+        "logo_url": brand.logo_url,
+        "is_active": brand.is_active,
+    }
+
+
+@router.post("/brands/{brand_id}/logo")
+async def upload_brand_logo(
+    brand_id: int,
+    request: Request,
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    from app.core.storage import ALLOWED_IMAGE_EXTENSIONS, save_uploaded_file
+
+    brand = db.get(Brand, brand_id)
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found.")
+    storage_key, _, _ = await save_uploaded_file(
+        file, folder="brands", allowed_extensions=ALLOWED_IMAGE_EXTENSIONS, is_private=False
+    )
+    brand.logo_url = f"/media/{storage_key}"
+    record_audit_log(db, admin.id, "brand.logo_upload", "brand", str(brand.id), {"logo_url": brand.logo_url}, request)
+    db.commit()
+    cache_invalidate_prefix("brands:")
+    cache_invalidate_prefix("products:public:")
+    return {"id": brand.id, "logo_url": brand.logo_url}
+
+
+@router.get("/brands/{brand_id}/products")
+def list_brand_products(
+    brand_id: int,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    brand = db.get(Brand, brand_id)
+    if not brand:
+        raise HTTPException(status_code=404, detail="Brand not found.")
+    prods = db.execute(select(Product).where(Product.brand_id == brand_id).order_by(Product.id.desc()).limit(100)).scalars().all()
+    return {
+        "brand": {"id": brand.id, "name": brand.name, "slug": brand.slug},
+        "products": [
+            {"id": p.id, "name": p.name, "sku": p.sku, "selling_price": float(p.selling_price), "status": p.status}
+            for p in prods
+        ],
+    }
 
 
 # ---------- Products ----------

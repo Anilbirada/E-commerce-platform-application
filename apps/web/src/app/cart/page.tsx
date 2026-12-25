@@ -141,6 +141,34 @@ export default function CartPage() {
           </div>
           {couponError && <p className="text-xs text-brand-error">{couponError}</p>}
 
+          {/* ₹500 Minimum Order Value for Home Delivery Banner */}
+          {cart.delivery_policy && (
+            cart.delivery_policy.home_delivery_eligible ? (
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-800 space-y-1">
+                <div className="font-extrabold">
+                  Congratulations! Your order qualifies for FREE HOME DELIVERY.
+                </div>
+                <div>Home Delivery: Available · Delivery Charge: ₹0 · Minimum Order Requirement: Achieved.</div>
+              </div>
+            ) : (
+              <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-1.5">
+                <div className="font-extrabold">
+                  Minimum order value for home delivery is ₹{Number(cart.delivery_policy.minimum_order_value).toLocaleString("en-IN")}. Please add more products to your cart to qualify for free home delivery.
+                </div>
+                <div>
+                  Current eligible subtotal: <strong>₹{Number(cart.eligible_subtotal ?? cart.subtotal).toLocaleString("en-IN")}</strong> ·
+                  You need to add products worth <strong>₹{Number(cart.delivery_policy.remaining_amount).toLocaleString("en-IN")}</strong> to qualify for free home delivery.
+                </div>
+                <div className="text-slate-700">
+                  Your cart does not meet the minimum value for home delivery. You can continue with <strong>Store Pickup</strong>.
+                </div>
+                <Link href="/products" className="inline-block font-bold text-[#2563EB] hover:underline pt-0.5">
+                  Continue Shopping &rarr;
+                </Link>
+              </div>
+            )
+          )}
+
           <div className="space-y-2 text-sm border-t border-slate-100 pt-4">
             <div className="flex justify-between">
               <span className="text-brand-muted">Subtotal</span>

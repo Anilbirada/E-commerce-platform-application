@@ -156,8 +156,14 @@ async def lifespan(_app: FastAPI):
         finally:
             db.close()
     else:
-        # Ensure new durable tables (e.g. stored_media) exist even on warm PostgreSQL schema
+        # Ensure new durable tables (e.g. stored_media, bengaluru_zones, delivery_settings) exist on warm PostgreSQL
         Base.metadata.create_all(bind=engine)
+        db = SessionLocal()
+        try:
+            from app.core.bengaluru_data import seed_bengaluru_zones_and_delivery_settings
+            seed_bengaluru_zones_and_delivery_settings(db)
+        finally:
+            db.close()
     threading.Thread(target=_prewarm_storefront_cache, daemon=True).start()
     logger.info("FastAPI startup completed in %.1fms", (time.perf_counter() - t0) * 1000)
     yield

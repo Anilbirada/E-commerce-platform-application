@@ -38,6 +38,14 @@ class AddressCreate(BaseModel):
     district: Optional[str] = None
     state: str
     pin_code: str
+    zone_id: Optional[int] = None
+    locality_id: Optional[int] = None
+    zone_name: Optional[str] = None
+    locality_name: Optional[str] = None
+    house_number: Optional[str] = None
+    building_name: Optional[str] = None
+    street_name: Optional[str] = None
+    delivery_instructions: Optional[str] = None
     is_default: bool = False
 
 
@@ -52,6 +60,14 @@ class AddressUpdate(BaseModel):
     district: Optional[str] = None
     state: Optional[str] = None
     pin_code: Optional[str] = None
+    zone_id: Optional[int] = None
+    locality_id: Optional[int] = None
+    zone_name: Optional[str] = None
+    locality_name: Optional[str] = None
+    house_number: Optional[str] = None
+    building_name: Optional[str] = None
+    street_name: Optional[str] = None
+    delivery_instructions: Optional[str] = None
     is_default: Optional[bool] = None
 
 
@@ -105,6 +121,30 @@ def update_profile(payload: ProfileUpdate, user: User = Depends(get_current_user
     return {"message": "Profile updated"}
 
 
+def _validate_bengaluru_fields(db: Session, data: dict) -> None:
+    locality_id = data.get("locality_id")
+    if not locality_id:
+        return
+    from app.models.delivery import BengaluruLocality, BengaluruZone
+
+    loc = db.get(BengaluruLocality, locality_id)
+    if not loc or not loc.is_active:
+        raise HTTPException(status_code=400, detail="Selected Bengaluru locality is invalid or inactive.")
+    zone_id = data.get("zone_id")
+    if zone_id is not None and loc.zone_id != zone_id:
+        raise HTTPException(status_code=400, detail="Selected locality does not match the selected Bengaluru zone.")
+    pin = (data.get("pin_code") or "").strip()
+    allowed = {loc.pincode.strip()} | {p.strip() for p in (loc.additional_pincodes or "").split(",") if p.strip()}
+    if pin and pin not in allowed:
+        raise HTTPException(status_code=400, detail=f"PIN code '{pin}' does not match {loc.locality_name}.")
+    zone = db.get(BengaluruZone, loc.zone_id)
+    data["zone_id"] = loc.zone_id
+    data["zone_name"] = zone.zone_name if zone else None
+    data["locality_name"] = loc.locality_name
+    if not pin:
+        data["pin_code"] = loc.pincode
+
+
 @router.get("/addresses")
 def list_addresses(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     prof = _ensure_profile(db, user)
@@ -122,6 +162,14 @@ def list_addresses(user: User = Depends(get_current_user), db: Session = Depends
             "district": a.district,
             "state": a.state,
             "pin_code": a.pin_code,
+            "zone_id": a.zone_id,
+            "locality_id": a.locality_id,
+            "zone_name": a.zone_name,
+            "locality_name": a.locality_name,
+            "house_number": a.house_number,
+            "building_name": a.building_name,
+            "street_name": a.street_name,
+            "delivery_instructions": a.delivery_instructions,
             "is_default": a.is_default,
         }
         for a in addrs
@@ -131,15 +179,17 @@ def list_addresses(user: User = Depends(get_current_user), db: Session = Depends
 @router.post("/addresses", status_code=status.HTTP_201_CREATED)
 def create_address(payload: AddressCreate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     prof = _ensure_profile(db, user)
-    if payload.is_default:
+    data = payload.model_dump()
+    _validate_bengaluru_fields(db, data)
+    if data.get("is_default"):
         existing = db.execute(select(CustomerAddress).where(CustomerAddress.customer_id == prof.id)).scalars().all()
         for a in existing:
             a.is_default = False
-    addr = CustomerAddress(customer_id=prof.id, **payload.model_dump())
+    addr = CustomerAddress(customer_id=prof.id, **data)
     db.add(addr)
     db.commit()
     db.refresh(addr)
-    return {"id": addr.id, "message": "Address saved"}
+    return {"id": addr.id, "message": "Address saved", "zone_name": addr.zone_name, "locality_name": addr.locality_name}
 
 
 @router.patch("/addresses/{address_id}")
@@ -160,6 +210,14 @@ def update_address(
     required_fields = ("label", "recipient_name", "phone", "line1", "city", "state", "pin_code")
     if any(field in changes and changes[field] is None for field in required_fields):
         raise HTTPException(status_code=422, detail="Required address fields cannot be null.")
+    if "locality_id" in changes or "zone_id" in changes:
+        merged = {
+            "zone_id": changes.get("zone_id", addr.zone_id),
+            "locality_id": changes.get("locality_id", addr.locality_id),
+            "pin_code": changes.get("pin_code", addr.pin_code),
+        }
+        _validate_bengaluru_fields(db, merged)
+        changes.update(merged)
     if changes.get("is_default") is True:
         existing = db.execute(select(CustomerAddress).where(CustomerAddress.customer_id == prof.id)).scalars().all()
         for existing_address in existing:

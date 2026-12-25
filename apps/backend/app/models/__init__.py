@@ -63,6 +63,9 @@ from app.models.delivery import (
     DeliveryAssignment,
     DeliveryEvent,
     PickupRecord,
+    DeliverySetting,
+    BengaluruZone,
+    BengaluruLocality,
 )
 from app.models.services import (
     PrintingService,

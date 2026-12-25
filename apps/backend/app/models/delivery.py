@@ -75,3 +75,41 @@ class PickupRecord(Base, TimestampMixin):
     status: Mapped[str] = mapped_column(String(32), default="awaiting_packing", nullable=False)  # awaiting_packing, ready_for_pickup, picked_up
     verified_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     picked_up_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class DeliverySetting(Base, TimestampMixin):
+    """Store-wide delivery threshold & free home delivery policy (default ₹500 min, ₹0 charge)."""
+
+    __tablename__ = "delivery_settings"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    minimum_order_value: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("500.00"), nullable=False)
+    delivery_charge: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=Decimal("0.00"), nullable=False)
+    free_delivery_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    home_delivery_minimum_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    store_pickup_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    updated_by_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+
+
+class BengaluruZone(Base, TimestampMixin):
+    __tablename__ = "bengaluru_zones"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    zone_name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    zone_code: Mapped[str] = mapped_column(String(32), unique=True, index=True, nullable=False)
+    display_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class BengaluruLocality(Base, TimestampMixin):
+    __tablename__ = "bengaluru_localities"
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    zone_id: Mapped[int] = mapped_column(ForeignKey("bengaluru_zones.id", ondelete="RESTRICT"), nullable=False, index=True)
+    locality_name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
+    locality_code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
+    pincode: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    additional_pincodes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # comma-separated extra PINs if applicable
+    verification_status: Mapped[str] = mapped_column(String(32), default="verified", nullable=False)
+    data_source: Mapped[str] = mapped_column(String(200), default="India Post / BBMP Bengaluru Directory", nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)

@@ -268,3 +268,6 @@ def seed_initial_data(db: Session) -> None:
         ])
 
     db.commit()
+
+    from app.core.bengaluru_data import seed_bengaluru_zones_and_delivery_settings
+    seed_bengaluru_zones_and_delivery_settings(db)
