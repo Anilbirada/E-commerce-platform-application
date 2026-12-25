@@ -4,7 +4,7 @@ import secrets
 from typing import Optional
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
@@ -183,8 +183,21 @@ def add_to_cart(
     existing = db.execute(
         select(CartItem).where(CartItem.cart_id == cart.id, CartItem.variant_id == variant_id, CartItem.saved_for_later == False)
     ).scalar_one_or_none()
+    requested_qty = (existing.quantity if existing else 0) + payload.quantity
+
+    # Enforce stock availability when a tracked inventory record exists (BUG-018)
+    if prod.track_inventory:
+        inv = db.execute(
+            select(Inventory).where(Inventory.variant_id == variant_id)
+        ).scalars().first()
+        if inv is not None and inv.quantity_available < requested_qty:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"Only {inv.quantity_available} unit(s) available in stock for '{prod.name}'.",
+            )
+
     if existing:
-        existing.quantity += payload.quantity
+        existing.quantity = requested_qty
     else:
         db.add(CartItem(cart_id=cart.id, product_id=prod.id, variant_id=variant_id, quantity=payload.quantity))
     db.commit()
@@ -205,6 +218,14 @@ def update_cart_item(
     if not item:
         raise HTTPException(status_code=404, detail="Cart item not found.")
     if payload.quantity is not None:
+        prod = db.get(Product, item.product_id)
+        if prod and prod.track_inventory:
+            inv = db.execute(select(Inventory).where(Inventory.variant_id == item.variant_id)).scalars().first()
+            if inv is not None and inv.quantity_available < payload.quantity:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"Only {inv.quantity_available} unit(s) available in stock for '{prod.name}'.",
+                )
         item.quantity = payload.quantity
     if payload.saved_for_later is not None:
         item.saved_for_later = payload.saved_for_later
@@ -384,17 +405,31 @@ def place_order(
                 .where(Inventory.location_id == primary_loc.id, Inventory.variant_id == var.id)
                 .with_for_update()
             ).scalar_one_or_none()
-            if not inv:
+            if inv is not None:
+                upd = db.execute(
+                    update(Inventory)
+                    .where(
+                        Inventory.id == inv.id,
+                        (Inventory.quantity_on_hand - Inventory.quantity_reserved) >= ci.quantity,
+                    )
+                    .values(quantity_reserved=Inventory.quantity_reserved + ci.quantity)
+                )
+                if upd.rowcount == 0:
+                    raise HTTPException(
+                        status_code=status.HTTP_409_CONFLICT,
+                        detail=f"Insufficient stock for '{prod.name}'. Only {inv.quantity_available} unit(s) available.",
+                    )
+                db.refresh(inv)
+            else:
                 inv = Inventory(
                     location_id=primary_loc.id,
                     product_id=prod.id,
                     variant_id=var.id,
                     quantity_on_hand=0,
-                    quantity_reserved=0,
+                    quantity_reserved=ci.quantity,
                 )
                 db.add(inv)
                 db.flush()
-            inv.quantity_reserved += ci.quantity
             db.add(StockMovement(
                 inventory_id=inv.id,
                 movement_type="reserve",

@@ -3,10 +3,9 @@ import logging
 from pathlib import Path
 import threading
 import time
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.staticfiles import StaticFiles
 from sqlalchemy import inspect, text
 
 logger = logging.getLogger("adhya.perf")
@@ -156,6 +155,9 @@ async def lifespan(_app: FastAPI):
             seed_initial_data(db)
         finally:
             db.close()
+    else:
+        # Ensure new durable tables (e.g. stored_media) exist even on warm PostgreSQL schema
+        Base.metadata.create_all(bind=engine)
     threading.Thread(target=_prewarm_storefront_cache, daemon=True).start()
     logger.info("FastAPI startup completed in %.1fms", (time.perf_counter() - t0) * 1000)
     yield
@@ -236,6 +238,29 @@ app.include_router(b2b_delivery.router, prefix=prefix)
 app.include_router(admin_ai.router, prefix=prefix)
 app.include_router(enterprise_admin.router, prefix=prefix)
 
-public_media_dir = Path(settings.LOCAL_STORAGE_PATH).resolve() / "public"
-public_media_dir.mkdir(parents=True, exist_ok=True)
-app.mount("/media/public", StaticFiles(directory=str(public_media_dir)), name="public_media")
+def _serve_public_media(storage_path: str) -> Response:
+    from app.core.storage import load_stored_media
+
+    found = load_stored_media(f"public/{storage_path.lstrip('/')}")
+    if not found:
+        raise HTTPException(status_code=404, detail="Media file not found.")
+    data, content_type, sha256 = found
+    return Response(
+        content=data,
+        media_type=content_type,
+        headers={
+            "Cache-Control": "public, max-age=31536000, immutable",
+            "ETag": f'"{sha256[:16]}"',
+            "Cross-Origin-Resource-Policy": "cross-origin",
+        },
+    )
+
+
+@app.get("/media/public/{storage_path:path}")
+def get_public_media_legacy(storage_path: str):
+    return _serve_public_media(storage_path)
+
+
+@app.get(f"{prefix}/media/public/{{storage_path:path}}")
+def get_public_media_v1(storage_path: str):
+    return _serve_public_media(storage_path)

@@ -24,7 +24,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { apiFetch } from "@/lib/api";
+import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ProductVisual } from "@/components/ui/ProductVisual";
@@ -85,8 +85,52 @@ function AccountContent() {
   const searchParams = useSearchParams();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const { user, clearSession } = useAuthStore();
+  const { user, accessToken, clearSession } = useAuthStore();
   const activeTab = searchParams.get("tab") || "overview";
+
+  const [ticketSubject, setTicketSubject] = useState("");
+  const [ticketMessage, setTicketMessage] = useState("");
+
+  const { data: ticketsData, refetch: refetchTickets } = useQuery({
+    queryKey: ["my-support-tickets"],
+    queryFn: () => apiFetch("/support/tickets"),
+    enabled: Boolean(user && accessToken && activeTab === "contact"),
+  });
+
+  const createTicket = useMutation({
+    mutationFn: () =>
+      apiFetch("/support/tickets", {
+        method: "POST",
+        body: JSON.stringify({ subject: ticketSubject.trim(), message: ticketMessage.trim() }),
+      }),
+    onSuccess: () => {
+      setTicketSubject("");
+      setTicketMessage("");
+      refetchTickets();
+      showToast("Support ticket submitted! Our team will respond shortly.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Could not submit ticket", "error"),
+  });
+
+  const downloadInvoicePdf = async (orderId: number, orderNumber: string) => {
+    try {
+      const res = await fetch(`${API_BASE}/orders/${orderId}/invoice/pdf`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) throw new Error("Unable to download invoice PDF.");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Invoice-${orderNumber}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    } catch (err: any) {
+      showToast(err.message || "Invoice download failed", "error");
+    }
+  };
 
   const [editingAddress, setEditingAddress] = useState<Address | null>(null);
   const [showAddressForm, setShowAddressForm] = useState(false);
@@ -651,20 +695,29 @@ function AccountContent() {
                     </div>
                   )}
 
-                  {canCancel && (
+                  <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
                       variant="outline"
-                      onClick={() => {
-                        setCancelTargetOrder(order);
-                        setCancelReason(CANCELLATION_REASONS[0]);
-                        setCancelNote("");
-                      }}
-                      className="border-red-200 text-red-700 hover:bg-red-50"
+                      onClick={() => downloadInvoicePdf(order.id, order.order_number)}
                     >
-                      Cancel Order
+                      Download Invoice PDF
                     </Button>
-                  )}
+                    {canCancel && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          setCancelTargetOrder(order);
+                          setCancelReason(CANCELLATION_REASONS[0]);
+                          setCancelNote("");
+                        }}
+                        className="border-red-200 text-red-700 hover:bg-red-50"
+                      >
+                        Cancel Order
+                      </Button>
+                    )}
+                  </div>
                 </Card>
               );
             })}
@@ -822,6 +875,68 @@ function AccountContent() {
             ))}
           </div>
         </>
+      )}
+
+      {activeTab === "contact" && (
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900">Customer Support Tickets</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Raise an issue or track your support requests with ADHYA FANCY GENERAL STORE.
+            </p>
+          </div>
+          <Card className="p-6 space-y-4">
+            <h2 className="text-lg font-bold text-brand-navy">Create New Support Ticket</h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!ticketSubject.trim() || !ticketMessage.trim()) return;
+                createTicket.mutate();
+              }}
+              className="space-y-3"
+            >
+              <input
+                required
+                placeholder="Subject (e.g., Order delivery query, Product inquiry)"
+                value={ticketSubject}
+                onChange={(e) => setTicketSubject(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <textarea
+                required
+                rows={3}
+                placeholder="Describe how we can help..."
+                value={ticketMessage}
+                onChange={(e) => setTicketMessage(e.target.value)}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <Button type="submit" disabled={createTicket.isPending}>
+                {createTicket.isPending ? "Submitting..." : "Submit Support Ticket"}
+              </Button>
+            </form>
+          </Card>
+
+          <Card className="p-6 space-y-3">
+            <h2 className="text-lg font-bold text-brand-navy">My Support Tickets</h2>
+            {(ticketsData?.tickets || []).length === 0 ? (
+              <p className="text-sm text-brand-muted">No support tickets submitted yet.</p>
+            ) : (
+              <div className="divide-y divide-slate-100">
+                {(ticketsData?.tickets || []).map((t: any) => (
+                  <div key={t.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <div className="font-bold text-sm text-brand-navy">{t.subject}</div>
+                      <div className="text-xs text-brand-muted mt-0.5">{t.message}</div>
+                    </div>
+                    <Badge tone={t.status === "resolved" || t.status === "closed" ? "green" : "blue"}>
+                      {t.status}
+                    </Badge>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
+        </div>
       )}
     </div>
   );

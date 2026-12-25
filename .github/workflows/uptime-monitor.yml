@@ -1,0 +1,33 @@
+name: 24x7 Production Uptime & Readiness Monitor
+
+on:
+  schedule:
+    # Runs every 15 minutes to monitor production uptime, readiness, and prevent cold-start degradation
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+jobs:
+  health-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check Official Vercel Storefront (HTTPS 200 + Security Headers)
+        run: |
+          HEADERS=$(curl -sS -D - -o /dev/null --max-time 20 "https://adhya-fancy-and-general-store.vercel.app/")
+          echo "$HEADERS" | head -n 20
+          echo "$HEADERS" | grep -iq "^HTTP/.* 200"
+          echo "$HEADERS" | grep -iq "x-frame-options"
+          echo "$HEADERS" | grep -iq "x-content-type-options"
+
+      - name: Check Render Backend Deep Readiness (/health/ready)
+        run: |
+          BODY=$(curl -sS --retry 2 --retry-delay 5 --max-time 60 "https://e-commerce-platform-application-uzj0.onrender.com/health/ready")
+          echo "$BODY"
+          echo "$BODY" | grep -q '"status":"ready"'
+          echo "$BODY" | grep -q '"database":"connected"'
+
+      - name: Check Storefront BFF Payload (/api/v1/bff/storefront)
+        run: |
+          STATUS=$(curl -sS -o /dev/null -w "%{http_code}" --max-time 30 "https://e-commerce-platform-application-uzj0.onrender.com/api/v1/bff/storefront")
+          echo "BFF HTTP status: $STATUS"
+          test "$STATUS" -eq 200

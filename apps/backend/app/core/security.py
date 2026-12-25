@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta, timezone
 import hashlib
 import hmac
+import re
 import secrets
 from typing import Any, Dict, Optional
 
@@ -20,6 +21,19 @@ _ph = PasswordHasher(
     hash_len=32,
     salt_len=16,
 )
+
+
+_SCRIPT_RE = re.compile(r"<script\b[^>]*>.*?</script>", re.IGNORECASE | re.DOTALL)
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def sanitize_plain_text(value: Optional[str]) -> Optional[str]:
+    """Strip <script> blocks and HTML tags from user/admin plain-text inputs (BUG-024)."""
+    if value is None:
+        return None
+    cleaned = _SCRIPT_RE.sub("", value)
+    cleaned = _HTML_TAG_RE.sub("", cleaned)
+    return cleaned.strip()
 
 
 def hash_password(password: str) -> str:

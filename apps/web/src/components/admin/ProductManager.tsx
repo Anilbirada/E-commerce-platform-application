@@ -2,10 +2,11 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Search, Upload, Star, Trash2, Edit3, Archive, Eye, X, Check } from "lucide-react";
+import { Plus, Search, Upload, Star, Trash2, Edit3, Archive, Eye, X, Check, ArrowLeft, ArrowRight } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card } from "@/components/ui/DesignSystem";
+import { resolveMediaUrl } from "@/components/ui/ProductVisual";
 
 const EMPTY_FORM = {
   id: null as number | null,
@@ -233,6 +234,35 @@ export function ProductManager({ categories }: { categories: any[] }) {
       setExistingImages((prev) => prev.map((i) => ({ ...i, is_primary: i.id === imgId }))),
   });
 
+  const reorderExistingImgs = useMutation({
+    mutationFn: ({ pid, imageIds }: { pid: number; imageIds: number[] }) =>
+      apiFetch(`/catalogue-manager/products/${pid}/images/reorder`, {
+        method: "PATCH",
+        body: JSON.stringify({ image_ids: imageIds }),
+      }),
+    onSuccess: (_d, { imageIds }) => {
+      setExistingImages((prev) => {
+        const byId = new Map(prev.map((i) => [i.id, i]));
+        return imageIds
+          .map((id, idx) => {
+            const item = byId.get(id);
+            return item ? { ...item, is_primary: idx === 0 } : null;
+          })
+          .filter(Boolean);
+      });
+    },
+  });
+
+  const moveImage = (idx: number, dir: -1 | 1) => {
+    if (!form.id) return;
+    const nextIdx = idx + dir;
+    if (nextIdx < 0 || nextIdx >= existingImages.length) return;
+    const copy = [...existingImages];
+    const [moved] = copy.splice(idx, 1);
+    copy.splice(nextIdx, 0, moved);
+    reorderExistingImgs.mutate({ pid: form.id, imageIds: copy.map((i) => i.id) });
+  };
+
   const openEdit = (p: any) => {
     setErrMsg("");
     setMsg("");
@@ -326,20 +356,32 @@ export function ProductManager({ categories }: { categories: any[] }) {
           </label>
 
           <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
-            {existingImages.map((img) => (
+            {existingImages.map((img, idx) => (
               <div key={img.id} className={`relative rounded-xl border p-2 bg-white ${img.is_primary ? "border-[#2563EB] ring-2 ring-[#2563EB]/20" : "border-slate-200"}`}>
-                <img src={img.url} alt={img.alt_text || "Product"} className="w-full h-28 object-contain rounded-lg" />
-                <div className="flex items-center justify-between mt-2 text-[11px]">
+                <img src={resolveMediaUrl(img.url) || img.url} alt={img.alt_text || "Product"} className="w-full h-28 object-contain rounded-lg" />
+                <div className="flex items-center justify-between mt-2 text-[11px] gap-1">
                   <button
                     type="button"
                     onClick={() => form.id && setPrimaryExistingImg.mutate({ pid: form.id, imgId: img.id })}
                     className={`font-bold flex items-center gap-1 ${img.is_primary ? "text-[#2563EB]" : "text-slate-500"}`}
                   >
-                    <Star className={`w-3 h-3 ${img.is_primary ? "fill-current" : ""}`} /> {img.is_primary ? "Primary" : "Set Primary"}
+                    <Star className={`w-3 h-3 ${img.is_primary ? "fill-current" : ""}`} /> {img.is_primary ? "Primary" : "Primary"}
                   </button>
-                  <button type="button" onClick={() => deleteExistingImg.mutate(img.id)} className="text-red-500 hover:text-red-700">
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="flex items-center gap-1">
+                    {idx > 0 && (
+                      <button type="button" onClick={() => moveImage(idx, -1)} aria-label="Move image left" className="p-0.5 rounded hover:bg-slate-100 text-slate-500">
+                        <ArrowLeft className="w-3 h-3" />
+                      </button>
+                    )}
+                    {idx < existingImages.length - 1 && (
+                      <button type="button" onClick={() => moveImage(idx, 1)} aria-label="Move image right" className="p-0.5 rounded hover:bg-slate-100 text-slate-500">
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
+                    <button type="button" onClick={() => deleteExistingImg.mutate(img.id)} className="text-red-500 hover:text-red-700" aria-label="Delete image">
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ))}
@@ -452,7 +494,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
                 <td className="p-3">
                   <div className="w-12 h-12 rounded-lg border bg-white p-0.5 overflow-hidden">
                     {p.images?.[0]?.url ? (
-                      <img src={p.images[0].url} alt={p.name} className="w-full h-full object-contain" />
+                      <img src={resolveMediaUrl(p.images[0].url) || p.images[0].url} alt={p.name} className="w-full h-full object-contain" />
                     ) : (
                       <div className="w-full h-full bg-slate-100" />
                     )}

@@ -42,6 +42,45 @@ export async function parseSafeJson<T = any>(res: Response): Promise<T> {
   return data as T;
 }
 
+let _refreshInFlight: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  if (_refreshInFlight) return _refreshInFlight;
+  const { refreshToken, user, setSession, clearSession } = useAuthStore.getState();
+  if (!refreshToken) {
+    clearSession();
+    return null;
+  }
+  _refreshInFlight = (async () => {
+    try {
+      const r = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refresh_token: refreshToken }),
+      });
+      if (!r.ok) {
+        clearSession();
+        return null;
+      }
+      const data = await r.json();
+      const nextAccess = data?.access_token;
+      const nextRefresh = data?.refresh_token || refreshToken;
+      const nextUser = data?.user || user;
+      if (nextAccess && nextUser) {
+        setSession(nextAccess, nextRefresh, nextUser);
+        return nextAccess as string;
+      }
+      clearSession();
+      return null;
+    } catch {
+      return null;
+    } finally {
+      _refreshInFlight = null;
+    }
+  })();
+  return _refreshInFlight;
+}
+
 export async function apiFetch<T = any>(
   path: string,
   options: RequestInit = {}
@@ -73,6 +112,25 @@ export async function apiFetch<T = any>(
         signal: options.signal || controller.signal,
       });
       clearTimeout(timer);
+
+      // Single-flight transparent JWT refresh on 401 (BUG-019)
+      if (
+        res.status === 401 &&
+        accessToken &&
+        !path.startsWith("/auth/login") &&
+        !path.startsWith("/auth/refresh")
+      ) {
+        const refreshed = await tryRefreshAccessToken();
+        if (refreshed) {
+          headers.set("Authorization", `Bearer ${refreshed}`);
+          const retryRes = await fetch(`${API_BASE}${path}`, {
+            ...options,
+            headers,
+          });
+          return parseSafeJson<T>(retryRes);
+        }
+      }
+
       if (attempt < maxAttempts && (res.status === 502 || res.status === 503 || res.status === 504)) {
         await new Promise((r) => setTimeout(r, 800));
         continue;

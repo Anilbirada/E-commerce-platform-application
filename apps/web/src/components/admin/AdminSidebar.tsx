@@ -189,7 +189,7 @@ export function AdminSidebar({
 
       {!collapsed && (
         <div className="p-3 border-t border-white/10 text-[11px] text-slate-400">
-          <div className="font-semibold text-slate-200">RSR Technologies</div>
+          <div className="font-semibold text-slate-200">ADHYA FANCY GENERAL STORE</div>
           <div>INR (₹) · Asia/Kolkata</div>
         </div>
       )}

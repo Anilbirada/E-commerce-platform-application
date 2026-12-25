@@ -22,7 +22,7 @@ export default function CustomizationStudioPage() {
   const [color, setColor] = useState("#FFFFFF");
   const [size, setSize] = useState("M");
   const [quantity, setQuantity] = useState(1);
-  const [textInput, setTextInput] = useState("RSR Custom Gift");
+  const [textInput, setTextInput] = useState("Adhya Custom Gift");
   const [textColor, setTextColor] = useState("#102A56");
   const [fontSize, setFontSize] = useState(22);
   const [rotation, setRotation] = useState(0);

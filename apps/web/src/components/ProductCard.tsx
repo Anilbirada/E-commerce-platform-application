@@ -21,7 +21,7 @@ export const ProductCard = React.memo(function ProductCard({
   const router = useRouter();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const { setGuestToken, user } = useAuthStore();
+  const { setGuestToken, user, accessToken } = useAuthStore();
 
   const addToCart = useMutation({
     mutationFn: (goCheckout: boolean) =>
@@ -45,7 +45,7 @@ export const ProductCard = React.memo(function ProductCard({
   const { data: wishlistData } = useQuery({
     queryKey: ["wishlist"],
     queryFn: () => apiFetch("/customers/wishlist"),
-    enabled: !!user,
+    enabled: Boolean(user && accessToken),
     staleTime: 30_000,
   });
 

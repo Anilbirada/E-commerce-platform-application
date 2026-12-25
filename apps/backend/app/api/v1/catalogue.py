@@ -3,12 +3,13 @@ import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field
-from sqlalchemy import func, or_, select
+from sqlalchemy import case, func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.cache import cache_get, cache_invalidate_prefix, cache_set
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_current_user_optional, record_audit_log, require_permissions
+from app.core.security import sanitize_plain_text
 from app.models.auth import User
 from app.models.catalogue import Brand, Category, Product, ProductImage, ProductPriceHistory, ProductQuestion, ProductReview, ProductVariant
 from app.models.inventory import Inventory, StockLocation, StockMovement
@@ -478,7 +479,7 @@ def list_products(
         .where(Product.id.in_(filter_stmt))
     )
     if sort == "price_asc":
-        stmt = stmt.order_by(Product.selling_price.asc())
+        stmt = stmt.order_by(case((Product.selling_price <= 0, 1), else_=0), Product.selling_price.asc())
     elif sort == "price_desc":
         stmt = stmt.order_by(Product.selling_price.desc())
     elif sort == "newest":
@@ -523,6 +524,8 @@ def get_product_detail(
     product = db.execute(stmt).scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
+    if (product.status != "active" or product.publication_status in {"draft", "unpublished", "archived"}) and not (current_user and current_user.is_staff):
+        raise HTTPException(status_code=404, detail="Product not found.")
 
     stock_map = _get_stock_map(db, [v.id for v in product.variants])
     reviews = db.execute(
@@ -555,21 +558,26 @@ def create_product(
         raise HTTPException(status_code=404, detail="Category not found.")
     if payload.mrp < 0 or payload.selling_price < 0 or (payload.wholesale_price is not None and payload.wholesale_price < 0):
         raise HTTPException(status_code=400, detail="Prices cannot be negative.")
+    if payload.selling_price <= 0:
+        raise HTTPException(status_code=400, detail="Selling price must be greater than ₹0 for published products.")
     if payload.mrp > 0 and payload.selling_price > payload.mrp:
         raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP.")
-    slug = payload.slug or f"{_slugify(payload.name)}-{payload.sku.lower()}"
+    clean_name = sanitize_plain_text(payload.name) or ""
+    if len(clean_name) < 2:
+        raise HTTPException(status_code=400, detail="Product name must contain valid text.")
+    slug = payload.slug or f"{_slugify(clean_name)}-{payload.sku.lower()}"
     if db.execute(select(Product).where(or_(Product.sku == payload.sku, Product.slug == slug))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Product with this SKU or slug already exists.")
 
     product = Product(
         category_id=payload.category_id,
         brand_id=payload.brand_id,
-        name=payload.name.strip(),
+        name=clean_name,
         slug=slug,
         sku=payload.sku.strip(),
         barcode=payload.barcode,
-        short_description=payload.short_description,
-        description=payload.description,
+        short_description=sanitize_plain_text(payload.short_description),
+        description=sanitize_plain_text(payload.description),
         product_type=payload.product_type,
         track_inventory=payload.track_inventory,
         is_customizable=payload.is_customizable,
@@ -684,6 +692,9 @@ def update_product(
         raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP.")
 
     old_selling = product.selling_price
+    for text_key in ("name", "short_description", "description"):
+        if text_key in updates and updates[text_key] is not None:
+            updates[text_key] = sanitize_plain_text(updates[text_key])
     for k, v in updates.items():
         setattr(product, k, v)
 

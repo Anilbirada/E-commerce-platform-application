@@ -82,3 +82,4 @@ from app.models.b2b_support import (
     Notification,
     SupportTicket,
 )
+from app.models.media import StoredMedia

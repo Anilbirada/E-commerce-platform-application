@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.cache import cache_invalidate_prefix
 from app.core.database import get_db
 from app.core.deps import record_audit_log, require_permissions
 from app.core.storage import ALLOWED_IMAGE_EXTENSIONS, save_uploaded_file
@@ -561,6 +562,7 @@ async def upload_product_image(
     record_audit_log(db, admin.id, "product.image_upload", "product", str(prod.id), {"url": public_url}, request)
     db.commit()
     db.refresh(img)
+    cache_invalidate_prefix("products:public:")
     return {"id": img.id, "image_url": img.image_url, "is_primary": img.is_primary}
 
 
@@ -575,7 +577,36 @@ def delete_product_image(
         raise HTTPException(status_code=404, detail="Image not found.")
     db.delete(img)
     db.commit()
+    cache_invalidate_prefix("products:public:")
     return {"message": "Image deleted"}
+
+
+class ImageReorderPayload(BaseModel):
+    image_ids: List[int]
+
+
+@router.patch("/products/{product_id}/images/reorder")
+def reorder_product_images(
+    product_id: int,
+    payload: ImageReorderPayload,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    """Reorder product gallery images (MF-02). First image becomes primary."""
+    prod = db.get(Product, product_id)
+    if not prod:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    by_id = {img.id: img for img in prod.images}
+    ordered = [by_id[iid] for iid in payload.image_ids if iid in by_id]
+    remaining = [img for img in prod.images if img.id not in set(payload.image_ids)]
+    final_list = ordered + remaining
+    for idx, img in enumerate(final_list):
+        img.display_order = idx
+        img.is_primary = (idx == 0)
+        img.image_type = "primary" if idx == 0 else "gallery"
+    db.commit()
+    cache_invalidate_prefix("products:public:")
+    return {"product_id": product_id, "order": [img.id for img in final_list]}
 
 
 @router.patch("/products/{product_id}/images/{image_id}/primary")
@@ -595,6 +626,7 @@ def set_primary_product_image(
         img.is_primary = (img.id == image_id)
         img.image_type = "primary" if img.id == image_id else "gallery"
     db.commit()
+    cache_invalidate_prefix("products:public:")
     return {"id": target.id, "is_primary": True}
 
 

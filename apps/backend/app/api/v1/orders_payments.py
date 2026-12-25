@@ -5,7 +5,7 @@ import hashlib
 import secrets
 from typing import Optional
 import httpx
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, status
+from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response, status
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -142,6 +142,54 @@ def get_order_detail(order_id: int, user: User = Depends(get_current_user), db: 
     if not user.is_staff and order.user_id != user.id:
         raise HTTPException(status_code=403, detail="Not authorized to view this order.")
     return _serialize_order(order, db)
+
+
+@router.get("/orders/{order_id}/invoice/pdf")
+def download_my_order_invoice_pdf(
+    order_id: int,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Customer-scoped invoice PDF download (BUG-020 / MF-03). Validates strict order ownership."""
+    from app.api.v1.enterprise_admin import _render_invoice_pdf
+    from app.models.settings import BusinessSetting
+
+    order = db.execute(
+        select(Order).options(selectinload(Order.items)).where(Order.id == order_id)
+    ).scalar_one_or_none()
+    if not order:
+        raise HTTPException(status_code=404, detail="Order not found.")
+    if not user.is_staff and order.user_id != user.id:
+        raise HTTPException(status_code=403, detail="Not authorized to download this invoice.")
+
+    inv = db.execute(select(Invoice).where(Invoice.order_id == order.id)).scalar_one_or_none()
+    if not inv:
+        taxable = max(Decimal("0.00"), order.subtotal - order.discount_amount)
+        half_tax = (order.tax_amount / Decimal("2.00")).quantize(Decimal("0.01"))
+        inv = Invoice(
+            order_id=order.id,
+            invoice_number=f"INV-{order.order_number}-{order.id:04d}",
+            invoice_type="wholesale" if order.order_type == "b2b" else "retail",
+            status="issued",
+            taxable_amount=taxable,
+            cgst_amount=half_tax,
+            sgst_amount=order.tax_amount - half_tax,
+            igst_amount=Decimal("0.00"),
+            total_amount=order.total_amount,
+            issued_by_id=user.id,
+            issued_at=datetime.now(timezone.utc),
+        )
+        db.add(inv)
+        db.commit()
+        db.refresh(inv)
+
+    biz = db.execute(select(BusinessSetting)).scalar_one_or_none()
+    pdf_bytes = _render_invoice_pdf(inv, order, biz)
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{inv.invoice_number}.pdf"'},
+    )
 
 
 class OrderCancelRequest(BaseModel):

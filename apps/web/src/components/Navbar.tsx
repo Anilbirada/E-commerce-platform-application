@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import {
   Search,
@@ -18,6 +18,7 @@ import {
   Home,
   LayoutGrid,
   ChevronDown,
+  Menu,
   X,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
@@ -27,11 +28,13 @@ import { AnimatedCategoryBar } from "@/components/AnimatedCategoryBar";
 
 export function Navbar() {
   const router = useRouter();
+  const pathname = usePathname() || "/";
   const [search, setSearch] = useState("");
   const [debouncedQ, setDebouncedQ] = useState("");
   const [showSuggestions, setShowSuggestions] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const searchRef = useRef<HTMLDivElement>(null);
   const { user, accessToken, guestToken, deliveryPin, setDeliveryPin } = useAuthStore();
 
@@ -118,7 +121,7 @@ export function Navbar() {
               <Link href="/contact" className="hover:text-amber-300 transition-colors">
                 Contact
               </Link>
-              {user?.is_staff && (
+              {user?.is_staff && accessToken && (
                 <Link href="/admin" className="text-amber-300 font-bold flex items-center gap-1.5">
                   <ShieldCheck className="w-4 h-4" /> Admin Portal
                 </Link>
@@ -129,17 +132,27 @@ export function Navbar() {
 
         {/* Main Header */}
         <div className="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 md:gap-5">
-          {/* LEFT: Logo & Store Name */}
-          <Link href="/" aria-label="Adhya Fancy and General Store home" className="shrink-0 rounded-lg bg-white group">
-            <Image
-              src="/images/adhya-logo.png"
-              alt="Adhya Fancy & General Store"
-              width={1152}
-              height={768}
-              priority
-              className="h-14 w-[84px] object-contain transition-transform group-hover:scale-105 sm:h-[76px] sm:w-[114px]"
-            />
-          </Link>
+          {/* LEFT: Mobile/Tablet Menu Button + Logo */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open navigation menu"
+              className="lg:hidden flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 text-brand-navy hover:bg-slate-100 transition-colors"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <Link href="/" aria-label="Adhya Fancy and General Store home" className="shrink-0 rounded-lg bg-white group">
+              <Image
+                src="/images/adhya-logo.png"
+                alt="Adhya Fancy & General Store"
+                width={1152}
+                height={768}
+                priority
+                className="h-14 w-[84px] object-contain transition-transform group-hover:scale-105 sm:h-[76px] sm:w-[114px]"
+              />
+            </Link>
+          </div>
 
           {/* CENTER: Delivery Location + Large Search Bar */}
           <button
@@ -304,28 +317,78 @@ export function Navbar() {
         <AnimatedCategoryBar categories={categories} />
       </header>
 
+      {/* Mobile & Tablet Navigation Drawer (BUG-027 / MF-04) */}
+      {drawerOpen && (
+        <div className="lg:hidden fixed inset-0 z-50 flex">
+          <div className="w-72 max-w-[85vw] bg-white h-full shadow-2xl flex flex-col overflow-y-auto">
+            <div className="bg-brand-navy text-white px-4 py-4 flex items-center justify-between">
+              <span className="font-extrabold text-sm truncate">{storeName}</span>
+              <button type="button" onClick={() => setDrawerOpen(false)} aria-label="Close navigation menu" className="p-1.5 rounded-lg hover:bg-white/15">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-3 space-y-1 flex-1 text-sm font-semibold text-brand-navy">
+              <Link href="/" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <Home className="w-4 h-4 text-brand-primary" /> Home
+              </Link>
+              <Link href="/products" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <LayoutGrid className="w-4 h-4 text-brand-primary" /> All Products
+              </Link>
+              <Link href="/printing" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <Printer className="w-4 h-4 text-brand-primary" /> Printing Services
+              </Link>
+              <Link href="/customization" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <Palette className="w-4 h-4 text-purple-600" /> Customized Gifts
+              </Link>
+              <Link href="/wholesale" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <Building2 className="w-4 h-4 text-amber-600" /> Wholesale &amp; B2B
+              </Link>
+              <Link href="/wishlist" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <Heart className="w-4 h-4 text-pink-600" /> Wishlist
+              </Link>
+              <Link href="/contact" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100">
+                <MapPin className="w-4 h-4 text-emerald-600" /> Contact &amp; Store Location
+              </Link>
+              <button
+                type="button"
+                onClick={() => { setDrawerOpen(false); setPinModalOpen(true); }}
+                className="w-full flex items-center gap-3 px-3 py-2.5 rounded-xl hover:bg-slate-100 text-left"
+              >
+                <MapPin className="w-4 h-4 text-brand-primary" /> {deliveryPin ? `Delivery PIN: ${deliveryPin}` : "Check Delivery PIN"}
+              </button>
+              {user?.is_staff && accessToken && (
+                <Link href="/admin" onClick={() => setDrawerOpen(false)} className="flex items-center gap-3 px-3 py-2.5 rounded-xl bg-amber-50 text-amber-800 font-bold">
+                  <ShieldCheck className="w-4 h-4" /> Admin Portal
+                </Link>
+              )}
+            </div>
+          </div>
+          <div className="flex-1 bg-slate-900/50" onClick={() => setDrawerOpen(false)} />
+        </div>
+      )}
+
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
         className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around py-2 px-2 shadow-lg"
       >
-        <Link href="/" className="flex flex-col items-center text-xs font-semibold text-brand-navy">
-          <Home className="w-5 h-5 mb-0.5 text-brand-primary" />
+        <Link href="/" className={`flex flex-col items-center text-xs ${pathname === "/" ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+          <Home className="w-5 h-5 mb-0.5" />
           Home
         </Link>
-        <Link href="/products" className="flex flex-col items-center text-xs font-medium text-brand-muted">
+        <Link href="/products" className={`flex flex-col items-center text-xs ${pathname.startsWith("/products") || pathname.startsWith("/categories") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <LayoutGrid className="w-5 h-5 mb-0.5" />
           Shop
         </Link>
-        <Link href="/printing" className="flex flex-col items-center text-xs font-medium text-brand-muted">
+        <Link href="/printing" className={`flex flex-col items-center text-xs ${pathname.startsWith("/printing") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <Printer className="w-5 h-5 mb-0.5" />
           Print
         </Link>
-        <Link href="/cart" className="flex flex-col items-center text-xs font-medium text-brand-muted">
+        <Link href="/cart" className={`flex flex-col items-center text-xs ${pathname.startsWith("/cart") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <ShoppingCart className="w-5 h-5 mb-0.5" />
           Cart ({cartCount})
         </Link>
-        <Link href={user ? "/account" : "/auth"} className="flex flex-col items-center text-xs font-medium text-brand-muted">
+        <Link href={user ? "/account" : "/auth"} className={`flex flex-col items-center text-xs ${pathname.startsWith("/account") || pathname.startsWith("/auth") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <User className="w-5 h-5 mb-0.5" />
           Account
         </Link>

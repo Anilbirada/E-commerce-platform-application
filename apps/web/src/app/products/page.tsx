@@ -124,7 +124,19 @@ function ProductsContent() {
           <EmptyState
             title="No products match your filters"
             description="Try clearing your search or selecting another category from the sidebar."
-            action={<Button onClick={() => { setSelectedCategory(""); setMaxPrice(""); }}>Reset Filters</Button>}
+            action={
+              <Button
+                onClick={() => {
+                  setSelectedCategory("");
+                  setMaxPrice("");
+                  setSort("relevance");
+                  setPage(1);
+                  router.replace("/products", { scroll: false });
+                }}
+              >
+                Reset Filters
+              </Button>
+            }
           />
         ) : (
           <>

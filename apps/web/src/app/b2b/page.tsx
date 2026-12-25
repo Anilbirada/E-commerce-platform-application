@@ -10,7 +10,7 @@ import { Badge, Button, Card } from "@/components/ui/DesignSystem";
 
 export default function B2BPortalPage() {
   const qc = useQueryClient();
-  const { user } = useAuthStore();
+  const { user, accessToken } = useAuthStore();
   const [orgName, setOrgName] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactPhone, setContactPhone] = useState("");
@@ -22,7 +22,7 @@ export default function B2BPortalPage() {
   const { data: quotesData } = useQuery({
     queryKey: ["b2b-quotes"],
     queryFn: () => apiFetch("/b2b/quotations"),
-    enabled: !!user,
+    enabled: Boolean(user && accessToken),
   });
 
   const submitRfq = async (e: React.FormEvent) => {

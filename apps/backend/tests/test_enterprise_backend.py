@@ -246,19 +246,14 @@ def test_full_commerce_security_and_concurrency(client: TestClient):
     forbidden_res = client.get(f"/api/v1/orders/{order_id}", headers={"Authorization": f"Bearer {token_b}"})
     assert forbidden_res.status_code == 403
 
-    # Customer B can order 2 units even though only 1 remains.
-    client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_b}"}, json={"product_id": prod_id, "quantity": 2})
-    oversell_res = client.post(
-        "/api/v1/checkout",
-        headers={"Authorization": f"Bearer {token_b}"},
-        json={"idempotency_key": f"chk-{secrets.token_hex(8)}", "fulfilment_type": "store_pickup", "payment_method": "cod"},
-    )
-    assert oversell_res.status_code == 201, oversell_res.text
+    # Customer B CANNOT oversell 2 units when only 1 remains (BUG-018 fix)
+    add_over = client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_b}"}, json={"product_id": prod_id, "quantity": 2})
+    assert add_over.status_code == 409, add_over.text
     with db_mod.SessionLocal() as db:
         inv = db.query(Inventory).filter_by(product_id=prod_id).one()
         assert inv.quantity_on_hand == 3
-        assert inv.quantity_reserved == 4
-        assert inv.quantity_available == 0
+        assert inv.quantity_reserved == 2
+        assert inv.quantity_available == 1
 
     # Payment creation & signature verification + idempotent webhook
     pg_res = client.post("/api/v1/payments/create", headers={"Authorization": f"Bearer {token_a}"}, json={"order_id": order_id, "provider": "razorpay"})
@@ -501,7 +496,7 @@ def test_security_negative_inputs_and_lockout(client: TestClient):
     assert dup_pg.status_code == 400
 
     # Create fresh pending order & test invalid payment signature -> 400
-    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    prods = client.get("/api/v1/products?in_stock=true&page_size=2").json()["items"]
     client.post("/api/v1/cart/items", headers={"Authorization": f"Bearer {token_a}"}, json={"product_id": prods[0]["id"], "quantity": 1})
     chk_new = client.post(
         "/api/v1/checkout",
@@ -532,7 +527,7 @@ def test_coupons_refunds_delivery_b2b_and_image_dashboard(client: TestClient):
         json={"code": "QA10", "discount_type": "percentage", "discount_value": 10, "min_order_value": 50},
     )
     assert c_res.status_code == 201
-    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    prods = client.get("/api/v1/products?in_stock=true&page_size=2").json()["items"]
     client.post("/api/v1/cart/items", headers=cust_headers, json={"product_id": prods[0]["id"], "quantity": 1})
     applied = client.post("/api/v1/cart/coupon", headers=cust_headers, json={"code": "QA10"})
     assert applied.status_code == 200
@@ -606,7 +601,7 @@ def test_adhya_settings_upi_qr_printing_rules_and_customer_classification(client
     assert len(rules_res.json()["price_rules"]) >= 6
 
     # 3. UPI QR Payment Flow: Submit UTR -> Pending Verification (NOT auto-confirmed) -> Admin Verify
-    prods = client.get("/api/v1/products?page_size=2").json()["items"]
+    prods = client.get("/api/v1/products?in_stock=true&page_size=2").json()["items"]
     client.post("/api/v1/cart/items", headers=cust_headers, json={"product_id": prods[0]["id"], "quantity": 1})
     chk = client.post(
         "/api/v1/checkout",

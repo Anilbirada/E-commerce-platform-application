@@ -32,3 +32,24 @@ def database_health_check(db: Session = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"status": "unhealthy", "database": "unavailable"},
         )
+
+
+@router.get("/health/ready")
+def deep_readiness_check(db: Session = Depends(get_db)):
+    """Deep readiness probe checking DB, durable stored_media table, and product catalogue."""
+    try:
+        db.execute(text("SELECT 1"))
+        prod_count = db.execute(text("SELECT COUNT(*) FROM products WHERE status = 'active'")).scalar() or 0
+        media_count = db.execute(text("SELECT COUNT(*) FROM stored_media")).scalar() or 0
+        return {
+            "status": "ready",
+            "database": "connected",
+            "active_products": int(prod_count),
+            "stored_media_objects": int(media_count),
+        }
+    except Exception:
+        logger.exception("Deep readiness check failed.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"status": "not_ready"},
+        )

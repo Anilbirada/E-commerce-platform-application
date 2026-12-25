@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle, Search } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
@@ -19,10 +20,21 @@ import {
 import { ProductManager } from "@/components/admin/ProductManager";
 
 export default function AdminPortalPage() {
+  const router = useRouter();
   const qc = useQueryClient();
-  const { user } = useAuthStore();
-  const { accessToken } = useAuthStore();
+  const { user, accessToken } = useAuthStore();
+  const [hydrated, setHydrated] = useState(false);
   const [tab, setTab] = useState<AdminTab>("dashboard");
+
+  useEffect(() => {
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (hydrated && (!user?.is_staff || !accessToken)) {
+      router.replace("/auth?next=/admin");
+    }
+  }, [hydrated, user, accessToken, router]);
   const [period, setPeriod] = useState("30d");
   const [globalSearch, setGlobalSearch] = useState("");
   const [qrFile, setQrFile] = useState<File | null>(null);
@@ -58,16 +70,18 @@ export default function AdminPortalPage() {
     google_maps_url: "",
   });
 
+  const isAuthorizedAdmin = Boolean(hydrated && user?.is_staff && accessToken);
+
   const { data: dash, isLoading, error, refetch, isFetching } = useQuery({
     queryKey: ["admin-dashboard"],
     queryFn: () => apiFetch("/admin/dashboard"),
-    enabled: !!user?.is_staff,
+    enabled: isAuthorizedAdmin,
   });
 
   const { data: analyticsData, refetch: refetchAnalytics } = useQuery({
     queryKey: ["admin-analytics", period],
     queryFn: () => apiFetch(`/admin/analytics?period=${period}`),
-    enabled: !!user?.is_staff,
+    enabled: isAuthorizedAdmin,
   });
 
   const { data: catsData } = useQuery({
@@ -344,21 +358,40 @@ export default function AdminPortalPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["public-settings"] }),
   });
 
-  if (!user?.is_staff) {
+  if (!hydrated) {
+    return (
+      <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center p-6">
+        <LoadingState label="Verifying admin session..." />
+      </div>
+    );
+  }
+
+  if (!user?.is_staff || !accessToken) {
     return (
       <div className="max-w-lg mx-auto px-4 py-16 text-center">
-        <Card className="p-8 space-y-3">
+        <Card className="p-8 space-y-4">
           <Shield className="w-12 h-12 text-brand-error mx-auto" />
           <h1 className="text-xl font-bold text-brand-navy">Staff Access Required</h1>
           <p className="text-sm text-brand-muted">
-            Please sign in with an authorized staff or administrator account to access the Admin Portal.
+            Your administrator session has expired or you are not signed in. Redirecting to Sign In...
           </p>
+          <Button onClick={() => router.replace("/auth?next=/admin")}>Sign In as Admin</Button>
         </Card>
       </div>
     );
   }
 
-  const istNow = new Date().toLocaleString("en-IN", {
+  const now = new Date();
+  const istHour = Number(
+    new Intl.DateTimeFormat("en-IN", {
+      timeZone: "Asia/Kolkata",
+      hour: "numeric",
+      hour12: false,
+    }).format(now)
+  );
+  const greeting =
+    istHour < 12 ? "Good Morning" : istHour < 17 ? "Good Afternoon" : "Good Evening";
+  const istNow = now.toLocaleString("en-IN", {
     timeZone: "Asia/Kolkata",
     dateStyle: "medium",
     timeStyle: "short",
@@ -372,7 +405,7 @@ export default function AdminPortalPage() {
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h1 className="text-xl sm:text-2xl font-extrabold text-[#102A56] tracking-tight">
-              Good Morning, {user.full_name || "Admin"}
+              {greeting}, {user.full_name || "Admin"}
             </h1>
             <p className="text-xs text-slate-500 mt-0.5">
               Welcome to Adhya Fancy General Store Executive Dashboard · {istNow} IST · Roles: {user.roles?.join(", ")}
