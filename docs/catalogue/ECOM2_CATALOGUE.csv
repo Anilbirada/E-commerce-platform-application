@@ -1,0 +1,304 @@
+page,sku,name,brand,model_number,category_slug,printed_price,price_status,needs_review,image_url
+1,AFGS-PDF2-001,CHAIN,,,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_001.webp
+2,AFGS-PDF2-002,Adhya Store Catalogue Item — Design #002,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_002.webp
+3,AFGS-PDF2-003,Adhya Store Catalogue Item — Design #003,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_003.webp
+4,AFGS-PDF2-004,Adhya Store Catalogue Item — Design #004,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_004.webp
+5,AFGS-PDF2-005,Jony 3o1g,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_005.webp
+6,AFGS-PDF2-006,天350,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_006.webp
+7,AFGS-PDF2-007,AASMHIAO LUX ATTA,,,beauty-personal-care,9.0,verified,False,/media/product-images/ecom2-catalogue/page_007.webp
+8,AFGS-PDF2-008,NOTEBOOK PRICE DISPLAY LONGSIZENOTEBOOK KING SIZE NOTEBOOK,,,paper-books-office-supplies,,price_pending,False,/media/product-images/ecom2-catalogue/page_008.webp
+9,AFGS-PDF2-009,天300,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_009.webp
+10,AFGS-PDF2-010,天250,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_010.webp
+11,AFGS-PDF2-011,Small neck chains Small neck,,,bangles-fashion-accessories-3,50.0,verified,False,/media/product-images/ecom2-catalogue/page_011.webp
+12,AFGS-PDF2-012,Jony,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_012.webp
+13,AFGS-PDF2-013,Regular Price-R9:50 Special Prics Rs.30 RADHIKA,,,bangles-fashion-accessories-3,30.0,verified,False,/media/product-images/ecom2-catalogue/page_013.webp
+14,AFGS-PDF2-014,天15 SPECIAL STORE PRICE! Dela,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_014.webp
+15,AFGS-PDF2-015,SHREE GANESH KIRANA STORE Dattol Deltel,,,pooja-devotional-items,,price_pending,False,/media/product-images/ecom2-catalogue/page_015.webp
+16,AFGS-PDF2-016,天350,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_016.webp
+17,AFGS-PDF2-017,天350,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_017.webp
+18,AFGS-PDF2-018,Surf excel Easy,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_018.webp
+19,AFGS-PDF2-019,COLORBAR Vegan Nail Lacquer,,,beauty-personal-care,,price_pending,False,/media/product-images/ecom2-catalogue/page_019.webp
+20,AFGS-PDF2-020,MRP LAKME INSTACOOLKAJAL,Lakme,,beauty-personal-care,,price_pending,False,/media/product-images/ecom2-catalogue/page_020.webp
+21,AFGS-PDF2-021,DELA HAIRCOMBS DEL,,,bangles-fashion-accessories,25.0,verified,False,/media/product-images/ecom2-catalogue/page_021.webp
+22,AFGS-PDF2-022,天180,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_022.webp
+23,AFGS-PDF2-023,Samrat Smooth Likho Dil Se,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_023.webp
+24,AFGS-PDF2-024,Linc Dentonic BALLPEN SmoothWriting,Linc,,stationery-writing-materials,10.0,verified,False,/media/product-images/ecom2-catalogue/page_024.webp
+25,AFGS-PDF2-025,Hauser WritingforLife UltraSmooth,Hauser,,stationery-writing-materials,10.0,verified,False,/media/product-images/ecom2-catalogue/page_025.webp
+26,AFGS-PDF2-026,"Nippo"" PACK ENERGY",,,childrens-toys-educational-products,,price_pending,False,/media/product-images/ecom2-catalogue/page_026.webp
+27,AFGS-PDF2-027,Fevicol MRP Synthetic,Fevicol,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_027.webp
+28,AFGS-PDF2-028,SHARP PRINTS SMOOTH,,,paper-books-office-supplies,,price_pending,False,/media/product-images/ecom2-catalogue/page_028.webp
+29,AFGS-PDF2-029,LONGSIZE PAGES 29.7cmx21cm,,,paper-books-office-supplies,,price_pending,False,/media/product-images/ecom2-catalogue/page_029.webp
+30,AFGS-PDF2-030,Student* ForSchool&DalyUse PENCIL,,,stationery-writing-materials,35.0,verified,False,/media/product-images/ecom2-catalogue/page_030.webp
+31,AFGS-PDF2-031,Eraser Eraser Soft·DustFree·Non,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_031.webp
+32,AFGS-PDF2-032,APSARA EXTRADARK Sharpener,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_032.webp
+33,AFGS-PDF2-033,Fresh ERASER 30cm,,,stationery-writing-materials,15.0,verified,False,/media/product-images/ecom2-catalogue/page_033.webp
+34,AFGS-PDF2-034,POND'S' DREAMFLOWER FrarantTale,,,beauty-personal-care,102.0,verified,False,/media/product-images/ecom2-catalogue/page_034.webp
+35,AFGS-PDF2-035,Dabur Gulabari PREMIUM,,,bangles-fashion-accessories,56.0,verified,False,/media/product-images/ecom2-catalogue/page_035.webp
+36,AFGS-PDF2-036,IMPROVEDWITH3NEWOILS Vasmol SUPER,,,bangles-fashion-accessories,65.0,verified,False,/media/product-images/ecom2-catalogue/page_036.webp
+37,AFGS-PDF2-037,Himalaya SINCEI930 Purifying,Himalaya,,beauty-personal-care,95.0,verified,False,/media/product-images/ecom2-catalogue/page_037.webp
+38,AFGS-PDF2-038,TEARHERE POND'S POND'SINSTITUTEJAPAN,,,beauty-personal-care,10.0,verified,False,/media/product-images/ecom2-catalogue/page_038.webp
+39,AFGS-PDF2-039,POND'S DREAMFLOWER Pond's Dreamflower Powder 40g,,,beauty-personal-care,53.0,verified,False,/media/product-images/ecom2-catalogue/page_039.webp
+40,AFGS-PDF2-040,POND'S BRICHTBEAUTYTH NIACINAMIDE,,,beauty-personal-care,115.0,verified,False,/media/product-images/ecom2-catalogue/page_040.webp
+41,AFGS-PDF2-041,POND'S MOISTURISING COLDCREAM,,,beauty-personal-care,135.0,verified,False,/media/product-images/ecom2-catalogue/page_041.webp
+42,AFGS-PDF2-042,NEW POND'S SUPERLIGHTGEL,,,bangles-fashion-accessories,194.0,verified,False,/media/product-images/ecom2-catalogue/page_042.webp
+43,AFGS-PDF2-043,POND'S BRIGHTBEAUTY Pond's Bright Beauty Cream 35g,,,beauty-personal-care,215.0,verified,False,/media/product-images/ecom2-catalogue/page_043.webp
+44,AFGS-PDF2-044,POND'S° DREAMFLOWER PinkLityyyss,,,beauty-personal-care,215.0,verified,False,/media/product-images/ecom2-catalogue/page_044.webp
+45,AFGS-PDF2-045,WhiteTone Face Powder WITH,,,beauty-personal-care,118.0,verified,False,/media/product-images/ecom2-catalogue/page_045.webp
+46,AFGS-PDF2-046,WhiteTone WhiteTone White Tone Face Cream 25g,,,beauty-personal-care,75.0,verified,False,/media/product-images/ecom2-catalogue/page_046.webp
+47,AFGS-PDF2-047,EKTRA rong rong,,,beauty-personal-care,1.0,verified,False,/media/product-images/ecom2-catalogue/page_047.webp
+48,AFGS-PDF2-048,head& shoulders ANTI-DANDRUFF,,,beauty-personal-care,2.0,verified,False,/media/product-images/ecom2-catalogue/page_048.webp
+49,AFGS-PDF2-049,12PCS CHIK CHIK,,,beauty-personal-care,2.0,verified,False,/media/product-images/ecom2-catalogue/page_049.webp
+50,AFGS-PDF2-050,Dove daily shine,Dove,,beauty-personal-care,2.0,verified,False,/media/product-images/ecom2-catalogue/page_050.webp
+51,AFGS-PDF2-051,NEW sunsilk SHAMPOO,,,beauty-personal-care,2.0,verified,False,/media/product-images/ecom2-catalogue/page_051.webp
+52,AFGS-PDF2-052,New! PANT SHAMPOO,,,beauty-personal-care,3.0,verified,False,/media/product-images/ecom2-catalogue/page_052.webp
+53,AFGS-PDF2-053,EXTRA Vatika Dabur,,,beauty-personal-care,1.0,verified,False,/media/product-images/ecom2-catalogue/page_053.webp
+54,AFGS-PDF2-054,meera INSPIRED BYTRADITION STRONG,,,beauty-personal-care,2.0,verified,False,/media/product-images/ecom2-catalogue/page_054.webp
+55,AFGS-PDF2-055,NIRITA IRITA KUMKUM BINDI,,,stationery-writing-materials,10.0,verified,False,/media/product-images/ecom2-catalogue/page_055.webp
+56,AFGS-PDF2-056,EYECONIC PROBRUSHLINER AKME Lakme Eyeconic Eyeliner,Lakme,,arts-crafts-school-project-materials,275.0,verified,False,/media/product-images/ecom2-catalogue/page_056.webp
+57,AFGS-PDF2-057,Lakme Lipstick MRP: Rs.499 0nly,Lakme,,beauty-personal-care,499.0,verified,False,/media/product-images/ecom2-catalogue/page_057.webp
+58,AFGS-PDF2-058,Lakme Nail Polish 6ml MRP: Rs.150 0nly,Lakme,,beauty-personal-care,150.0,verified,False,/media/product-images/ecom2-catalogue/page_058.webp
+59,AFGS-PDF2-059,SINDOOR IQUID PREMIUN,,,bangles-fashion-accessories,99.0,verified,False,/media/product-images/ecom2-catalogue/page_059.webp
+60,AFGS-PDF2-060,malaya Himalaya Kajal MRP: Rs.105 0nly,Himalaya,,beauty-personal-care,105.0,verified,False,/media/product-images/ecom2-catalogue/page_060.webp
+61,AFGS-PDF2-061,Elle 18 Lipstick MRP: Rs.125 0nly,,,beauty-personal-care,125.0,verified,False,/media/product-images/ecom2-catalogue/page_061.webp
+62,AFGS-PDF2-062,Blue Heaven COLOR SHINE,,,arts-crafts-school-project-materials,40.0,verified,False,/media/product-images/ecom2-catalogue/page_062.webp
+63,AFGS-PDF2-063,LAKME Lakme Compact Powder 9g MRP: Rs.599 0nly,Lakme,,beauty-personal-care,599.0,verified,False,/media/product-images/ecom2-catalogue/page_063.webp
+64,AFGS-PDF2-064,LAKME ABSOLUTE SKINDEW,Lakme,,beauty-personal-care,699.0,verified,False,/media/product-images/ecom2-catalogue/page_064.webp
+65,AFGS-PDF2-065,LAKME Lakme Eyeconic Mascara MRP: Rs.350 Only,Lakme,,beauty-personal-care,350.0,verified,False,/media/product-images/ecom2-catalogue/page_065.webp
+66,AFGS-PDF2-066,Neha MEHANDICONE Neha,,,beauty-personal-care,20.0,verified,False,/media/product-images/ecom2-catalogue/page_066.webp
+67,AFGS-PDF2-067,Garnier HARCOLORANTSCANCAUSEALLERGICREACTIONS RAMEL 8WEEKS,Garnier,,bangles-fashion-accessories,199.0,verified,False,/media/product-images/ecom2-catalogue/page_067.webp
+68,AFGS-PDF2-068,PERFUME INDIA'S BODY,,,beauty-personal-care,225.0,verified,False,/media/product-images/ecom2-catalogue/page_068.webp
+69,AFGS-PDF2-069,Fairg Lovely Is Now GlowG,,,beauty-personal-care,115.0,verified,False,/media/product-images/ecom2-catalogue/page_069.webp
+70,AFGS-PDF2-070,VICCO NDALW furmeric,,,beauty-personal-care,110.0,verified,False,/media/product-images/ecom2-catalogue/page_070.webp
+71,AFGS-PDF2-071,Rich Jewellery Price:?180 Only,Rich Jewellery,,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_071.webp
+72,AFGS-PDF2-072,R Rich Jewellery,Rich Jewellery,,bangles-fashion-accessories-3,3180.0,verified,False,/media/product-images/ecom2-catalogue/page_072.webp
+73,AFGS-PDF2-073,Rich Jewellery Fashion Necklace & Chain — Design #073,Rich Jewellery,,bangles-fashion-accessories-3,3180.0,verified,True,/media/product-images/ecom2-catalogue/page_073.webp
+74,AFGS-PDF2-074,Rich Jewellery Fashion Necklace & Chain — Design #074,Rich Jewellery,,bangles-fashion-accessories-3,3180.0,verified,True,/media/product-images/ecom2-catalogue/page_074.webp
+75,AFGS-PDF2-075,Rich Jewellery Fashion Necklace & Chain — Design #075,Rich Jewellery,,bangles-fashion-accessories-3,180.0,verified,True,/media/product-images/ecom2-catalogue/page_075.webp
+76,AFGS-PDF2-076,Rich Jewellery Rich PEYELLERY Rich,Rich Jewellery,,bangles-fashion-accessories-3,180.0,verified,False,/media/product-images/ecom2-catalogue/page_076.webp
+77,AFGS-PDF2-077,Rich JEWELLERY,Rich Jewellery,,bangles-fashion-accessories-3,180.0,verified,False,/media/product-images/ecom2-catalogue/page_077.webp
+78,AFGS-PDF2-078,Rich JEWELLERY,Rich Jewellery,,bangles-fashion-accessories-3,180.0,verified,False,/media/product-images/ecom2-catalogue/page_078.webp
+79,AFGS-PDF2-079,Rich Jewellery Price: ?180 0nly,Rich Jewellery,,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_079.webp
+81,AFGS-PDF2-081,Price:?180 Only Rich JEWELLERY,Rich Jewellery,,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_081.webp
+82,AFGS-PDF2-082,Rich Jewellery IEWELLERY,Rich Jewellery,,bangles-fashion-accessories-3,3180.0,verified,False,/media/product-images/ecom2-catalogue/page_082.webp
+83,AFGS-PDF2-083,Adhya Store Catalogue Item — Design #083,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_083.webp
+84,AFGS-PDF2-084,Happy Birthday,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_084.webp
+85,AFGS-PDF2-085,Adhya Store Catalogue Item — Design #085,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_085.webp
+86,AFGS-PDF2-086,Jost Fer,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_086.webp
+87,AFGS-PDF2-087,Wishes,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_087.webp
+88,AFGS-PDF2-088,4 Photo Frame Templates Photoexampleonly SVG·PNG·EPS·PDF·JPG,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_088.webp
+89,AFGS-PDF2-089,s-891996735,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_089.webp
+90,AFGS-PDF2-090,Adhya Store Catalogue Item — Design #090,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_090.webp
+91,AFGS-PDF2-091,Happy ihday,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_091.webp
+92,AFGS-PDF2-092,11OZ.CAPACITY（325ML) HAPPY Birtfoday,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_092.webp
+93,AFGS-PDF2-093,Adhya Store Catalogue Item — Design #093,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_093.webp
+94,AFGS-PDF2-094,HAPPY NEW,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_094.webp
+95,AFGS-PDF2-095,Naoyea,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_095.webp
+96,AFGS-PDF2-096,s-723456339,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_096.webp
+97,AFGS-PDF2-097,Adhya Store Catalogue Item — Design #097,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_097.webp
+98,AFGS-PDF2-098,双叶优品 NEWARRIVAL BESTSELLER,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_098.webp
+99,AFGS-PDF2-099,双叶优品 SOnGYea 拼装换皮,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_099.webp
+100,AFGS-PDF2-100,双叶优品 NEWARRIVAL BESTSELLER,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_100.webp
+101,AFGS-PDF2-101,双叶优品 BESTSELLER SOnGYea,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_101.webp
+102,AFGS-PDF2-102,双叶优品 SOnGYea 拼装檬皮,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_102.webp
+103,AFGS-PDF2-103,Adhya Store Catalogue Item — Design #103,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_103.webp
+104,AFGS-PDF2-104,Key Features A4Size 10Assorted,,,paper-books-office-supplies,29.7,verified,False,/media/product-images/ecom2-catalogue/page_104.webp
+105,AFGS-PDF2-105,Adhya Store Catalogue Item — Design #105,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_105.webp
+106,AFGS-PDF2-106,Adhya Store Catalogue Item — Design #106,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_106.webp
+107,AFGS-PDF2-107,S-1036124290,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_107.webp
+108,AFGS-PDF2-108,WOWKNOTS,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_108.webp
+109,AFGS-PDF2-109,Adhya Store Catalogue Item — Design #109,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_109.webp
+110,AFGS-PDF2-110,Kanga by_Dhruthi,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_110.webp
+111,AFGS-PDF2-111,s-943607693,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_111.webp
+112,AFGS-PDF2-112,Adhya Store Catalogue Item — Design #112,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_112.webp
+113,AFGS-PDF2-113,Adhya Store Catalogue Item — Design #113,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_113.webp
+114,AFGS-PDF2-114,Adhya Store Catalogue Item — Design #114,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_114.webp
+115,AFGS-PDF2-115,s-1027701491,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_115.webp
+116,AFGS-PDF2-116,s-694209234,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_116.webp
+117,AFGS-PDF2-117,s-517432632,,,bangles-fashion-accessories,,price_pending,False,/media/product-images/ecom2-catalogue/page_117.webp
+118,AFGS-PDF2-118,Adhya Store Catalogue Item — Design #118,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_118.webp
+119,AFGS-PDF2-119,Adhya Store Catalogue Item — Design #119,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_119.webp
+120,AFGS-PDF2-120,Adhya Store Catalogue Item — Design #120,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_120.webp
+121,AFGS-PDF2-121,Adhya Store Catalogue Item — Design #121,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_121.webp
+122,AFGS-PDF2-122,Adhya Store Catalogue Item — Design #122,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_122.webp
+123,AFGS-PDF2-123,Adhya Store Catalogue Item — Design #123,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_123.webp
+124,AFGS-PDF2-124,PREMIUM RAIN DROPS BANGLES PACKOF12,,,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_124.webp
+125,AFGS-PDF2-125,Adhya Store Catalogue Item — Design #125,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_125.webp
+126,AFGS-PDF2-126,Adhya Store Catalogue Item — Design #126,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_126.webp
+127,AFGS-PDF2-127,Adhya Store Catalogue Item — Design #127,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_127.webp
+128,AFGS-PDF2-128,Adhya Store Catalogue Item — Design #128,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_128.webp
+129,AFGS-PDF2-129,Premium Metal Bangles After Discount:160,,,bangles-fashion-accessories-1,3200.0,verified,False,/media/product-images/ecom2-catalogue/page_129.webp
+130,AFGS-PDF2-130,Premium KJie MRP,,,bangles-fashion-accessories-1,3200.0,verified,False,/media/product-images/ecom2-catalogue/page_130.webp
+131,AFGS-PDF2-131,Premium KJio MRP,,,bangles-fashion-accessories-1,3200.0,verified,False,/media/product-images/ecom2-catalogue/page_131.webp
+132,AFGS-PDF2-132,Premium Rain Drops Bangles PACKOF-12 AFTERDISCOUNT:3170,,,bangles-fashion-accessories-4,230.0,verified,False,/media/product-images/ecom2-catalogue/page_132.webp
+133,AFGS-PDF2-133,Premium Rain Drops Bangles Packof12,,,bangles-fashion-accessories-4,3250.0,verified,False,/media/product-images/ecom2-catalogue/page_133.webp
+134,AFGS-PDF2-134,Premium Rain Drops Bangles Packof12,,,bangles-fashion-accessories-4,3250.0,verified,False,/media/product-images/ecom2-catalogue/page_134.webp
+135,AFGS-PDF2-135,Premium Rain Drops Bangles PACKOF-12 AFTERDISCOUNT:3170,,,bangles-fashion-accessories-4,230.0,verified,False,/media/product-images/ecom2-catalogue/page_135.webp
+136,AFGS-PDF2-136,Premium Rain Drops Bangles PACKOF-12 AFTERDISCOUNT:170,,,bangles-fashion-accessories-4,230.0,verified,False,/media/product-images/ecom2-catalogue/page_136.webp
+137,AFGS-PDF2-137,Premium Rain Drops Bangles Single Color Packs-Pack of 12 Royal Blue,,,bangles-fashion-accessories-4,3230.0,verified,False,/media/product-images/ecom2-catalogue/page_137.webp
+138,AFGS-PDF2-138,Premium Rain Drops Bangles Packof-12 Special Price: 170,,,bangles-fashion-accessories-4,230.0,verified,False,/media/product-images/ecom2-catalogue/page_138.webp
+139,AFGS-PDF2-139,Adhya Store Catalogue Item — Design #139,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_139.webp
+140,AFGS-PDF2-140,Premium Rain Drops Bangles Packof12,,,bangles-fashion-accessories-4,3250.0,verified,False,/media/product-images/ecom2-catalogue/page_140.webp
+141,AFGS-PDF2-141,Premium Rain Drops Bangles Packof12,,,bangles-fashion-accessories-4,3250.0,verified,False,/media/product-images/ecom2-catalogue/page_141.webp
+142,AFGS-PDF2-142,Premium Rain Drops Bangles NowAvailable in6Stunning Colors RubyRed,,,bangles-fashion-accessories-4,180.0,verified,False,/media/product-images/ecom2-catalogue/page_142.webp
+143,AFGS-PDF2-143,PREMIUM RAIN DROPS BANGLES PACKOF12,,,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_143.webp
+144,AFGS-PDF2-144,PREMIUM RAIN DROPS BANGLES PACKOF12,,,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_144.webp
+145,AFGS-PDF2-145,Adhya Store Catalogue Item — Design #145,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_145.webp
+146,AFGS-PDF2-146,Hauser Pack Of 10 OX660mm OX660nm,Hauser,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_146.webp
+147,AFGS-PDF2-147,Pack Of 10 pentonic o.7mm Bal Pen pentonic,Pentonic,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_147.webp
+148,AFGS-PDF2-148,Classmate Pack Of 10 OCTANEGEL OCTANEGEL,Classmate,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_148.webp
+149,AFGS-PDF2-149,DOMSPoster... domsindia.com DOMS,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_149.webp
+150,AFGS-PDF2-150,SHOC DOMS FINETR,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_150.webp
+151,AFGS-PDF2-151,Camlin OUNIT PENCILS SUPREMEHD,Camlin,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_151.webp
+152,AFGS-PDF2-152,camlin CamlinHi-Par B Leads,Camlin,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_152.webp
+153,AFGS-PDF2-153,camlin COLOUR PENCILS,Camlin,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_153.webp
+154,AFGS-PDF2-154,camlin COLOUR PENCILS,Camlin,,arts-crafts-school-project-materials,10.0,verified,False,/media/product-images/ecom2-catalogue/page_154.webp
+155,AFGS-PDF2-155,camlin Camlin Spin Eraser Individual eraser inred,Camlin,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_155.webp
+156,AFGS-PDF2-156,8:42M. CB/s BuyCamlinSp,Camlin,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_156.webp
+157,AFGS-PDF2-157,DOMS EVERYAMBITIONNEEDSPREPARATION ENJOYTWOCOLOURS,DOMS,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_157.webp
+158,AFGS-PDF2-158,DOMS OOMS EVERYAMBITIONNEEDSPREPARATION,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_158.webp
+159,AFGS-PDF2-159,DOMS EVERYAMBITIONNEEDSPREPARATIOI NEOLINE,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_159.webp
+160,AFGS-PDF2-160,apsara MOUSY &Fruendk,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_160.webp
+161,AFGS-PDF2-161,DOMS EVERYAMBITIONNEEDSPREPARATION EVERYDAY,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_161.webp
+162,AFGS-PDF2-162,wriling DOMS IXN,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_162.webp
+163,AFGS-PDF2-163,apsara CAN apsara,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_163.webp
+164,AFGS-PDF2-164,DOMS EVERYAMBITIONNEEDSPREPARATION POSTERCOLOUR,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_164.webp
+165,AFGS-PDF2-165,DOMS TEMPER COLOURS,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_165.webp
+166,AFGS-PDF2-166,DOMS AMBITIONNEEDSPREPARATION ketch,DOMS,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_166.webp
+167,AFGS-PDF2-167,DOMS EVERYAMBITIO PARATION,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_167.webp
+168,AFGS-PDF2-168,apsara Extra FREE,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_168.webp
+169,AFGS-PDF2-169,DELUXESCALE apsara° DeluxeScale,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_169.webp
+170,AFGS-PDF2-170,ERASERS DOMS COLOUR ERASERS,DOMS,,stationery-writing-materials,20.0,verified,False,/media/product-images/ecom2-catalogue/page_170.webp
+171,AFGS-PDF2-171,apsara STUDENTS' MATHEMATICAL INSTRUMENT SET,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_171.webp
+172,AFGS-PDF2-172,INCLUDES apsara Colour Pencils,Apsara,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_172.webp
+173,AFGS-PDF2-173,apsara Extra FREE,Apsara,,stationery-writing-materials,80.0,verified,False,/media/product-images/ecom2-catalogue/page_173.webp
+174,AFGS-PDF2-174,INCLUDES apsara ColourPencils,Apsara,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_174.webp
+175,AFGS-PDF2-175,DOMS Fix X'RASTRONG,DOMS,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_175.webp
+176,AFGS-PDF2-176,DOMS OOMS CRAYONS,DOMS,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_176.webp
+177,AFGS-PDF2-177,OOMS neon ERASERTIPPED,,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_177.webp
+178,AFGS-PDF2-178,DOMS X-TRASUPERDARK 10CRAPHITEPENCILS,DOMS,,stationery-writing-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_178.webp
+179,AFGS-PDF2-179,DOMS POSTER COLOURS (FORSTUDENTS),DOMS,,arts-crafts-school-project-materials,,price_pending,False,/media/product-images/ecom2-catalogue/page_179.webp
+180,AFGS-PDF2-180,MFS9980 Panchalohamoti mala,,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_180.webp
+181,AFGS-PDF2-181,MFS9980 Panchalohamotimala,,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_181.webp
+182,AFGS-PDF2-182,MFS9980 Panchalohamotimala,,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_182.webp
+183,AFGS-PDF2-183,MFS9980 Panchalohamotimala,,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_183.webp
+184,AFGS-PDF2-184,MFS9500 Panchaloha necklace,,MFS9500,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_184.webp
+185,AFGS-PDF2-185,Mfs MFS9500 Panchaloha necklace,MFS,MFS9500,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_185.webp
+186,AFGS-PDF2-186,MFS9500 Panchaloha necklace,,MFS9500,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_186.webp
+187,AFGS-PDF2-187,MFS9170,,MFS9170,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_187.webp
+188,AFGS-PDF2-188,MFS 9170,MFS,MFS 9170,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_188.webp
+189,AFGS-PDF2-189,MFS9170,,MFS9170,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_189.webp
+190,AFGS-PDF2-190,MFS9875 Antique combo set,,MFS9875,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_190.webp
+191,AFGS-PDF2-191,MFS9860 Antique comboset,,MFS9860,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_191.webp
+192,AFGS-PDF2-192,MFS9875 Antiquecomboset,,MFS9875,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_192.webp
+193,AFGS-PDF2-193,MFS9780 Antique combo set,,MFS9780,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_193.webp
+194,AFGS-PDF2-194,MFS9450 Premium necklace,,MFS9450,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_194.webp
+195,AFGS-PDF2-195,MFS9450 Premium necklace,,MFS9450,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_195.webp
+196,AFGS-PDF2-196,MFS9600 Panchaloha necklace,,MFS9600,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_196.webp
+197,AFGS-PDF2-197,Mfs MFS9600 Panchaloha necklace,MFS,MFS9600,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_197.webp
+198,AFGS-PDF2-198,MFS9425 Premium necklace,,MFS9425,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_198.webp
+199,AFGS-PDF2-199,MFS9425 Premium necklace,,MFS9425,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_199.webp
+200,AFGS-PDF2-200,Mfs MFS9425 Premium necklace,MFS,MFS9425,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_200.webp
+201,AFGS-PDF2-201,Mfs MFS9405 Premium necklace,MFS,MFS9405,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_201.webp
+202,AFGS-PDF2-202,MFS9405 Premium necklace,,MFS9405,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_202.webp
+203,AFGS-PDF2-203,MFS9405 Premium necklace,,MFS9405,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_203.webp
+204,AFGS-PDF2-204,MFS9330 Panchaloha necklace,,MFS9330,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_204.webp
+205,AFGS-PDF2-205,MFS9330 Panchaloha necklace,,MFS9330,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_205.webp
+206,AFGS-PDF2-206,MFS9980 Panchalohamotimala,,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_206.webp
+207,AFGS-PDF2-207,Mfs MFS9980 Panchaloha moti mala,MFS,MFS9980,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_207.webp
+208,AFGS-PDF2-208,MFS9600 Premium Bangles,,MFS9600,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_208.webp
+209,AFGS-PDF2-209,MFS9665 Premium Bangles,,MFS9665,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_209.webp
+210,AFGS-PDF2-210,MFS9385 AD Bangles,,MFS9385,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_210.webp
+211,AFGS-PDF2-211,MFS9385 AD Bangles,,MFS9385,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_211.webp
+212,AFGS-PDF2-212,Mfs MFS9385 AD Bangles,MFS,MFS9385,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_212.webp
+213,AFGS-PDF2-213,MFS9385 AD Bangles,,MFS9385,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_213.webp
+214,AFGS-PDF2-214,MFS9300 Antique Necklace,,MFS9300,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_214.webp
+215,AFGS-PDF2-215,MFS9600 Antique long Haram,,MFS9600,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_215.webp
+216,AFGS-PDF2-216,MFS9565 Antique layer Haram,,MFS9565,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_216.webp
+217,AFGS-PDF2-217,MFS9600 AntiquelongHaram,,MFS9600,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_217.webp
+218,AFGS-PDF2-218,Mfs Ffashion gewellerg MFS9370,MFS,MFS9370,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_218.webp
+219,AFGS-PDF2-219,Mfs Fashion Fewellerg MFS 9370,MFS,MFS 9370,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_219.webp
+220,AFGS-PDF2-220,Fai hion Fewellerg MFS 9370 AD Earrings,MFS,MFS 9370,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_220.webp
+221,AFGS-PDF2-221,MFS9370 Mfs Fashion Fewelleng,MFS,MFS9370,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_221.webp
+222,AFGS-PDF2-222,Mfs MFS9465 AD Bangles,MFS,MFS9465,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_222.webp
+223,AFGS-PDF2-223,MFS9465 AD Bangles,,MFS9465,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_223.webp
+224,AFGS-PDF2-224,Mfs MFS9465 AD Bangles,MFS,MFS9465,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_224.webp
+225,AFGS-PDF2-225,MFS9465 AD Bangles,,MFS9465,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_225.webp
+226,AFGS-PDF2-226,Mfs MFS9465 AD Bangles,MFS,MFS9465,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_226.webp
+227,AFGS-PDF2-227,MFS91300 Panchaloha moti mala,,MFS91300,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_227.webp
+228,AFGS-PDF2-228,MFS91300 Panchalohamotimala,,MFS91300,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_228.webp
+229,AFGS-PDF2-229,MFS91300 Panchaloha moti mala,,MFS91300,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_229.webp
+230,AFGS-PDF2-230,Adhya Store Catalogue Item — Design #230,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_230.webp
+231,AFGS-PDF2-231,MFS98500 Victorian Bridal set,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_231.webp
+232,AFGS-PDF2-232,MFS98500 VictorianBridalset,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_232.webp
+233,AFGS-PDF2-233,Adhya Store Catalogue Item — Design #233,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_233.webp
+234,AFGS-PDF2-234,MFS98500 VictorianBridalset,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_234.webp
+235,AFGS-PDF2-235,MFS9305 AD Bangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_235.webp
+236,AFGS-PDF2-236,MFS9305 ADBangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_236.webp
+237,AFGS-PDF2-237,MFS9305 AD Bangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_237.webp
+238,AFGS-PDF2-238,MFS9305 AD Bangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_238.webp
+239,AFGS-PDF2-239,Mfs MFS9305 AD Bangles,MFS,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_239.webp
+240,AFGS-PDF2-240,MFS9305 AD Bangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_240.webp
+241,AFGS-PDF2-241,MFS9305 AD Bangles,,MFS9305,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_241.webp
+242,AFGS-PDF2-242,MFS9900 CZ necklace,,MFS9900,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_242.webp
+243,AFGS-PDF2-243,Mfs MFS9900 CZ necklace,MFS,MFS9900,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_243.webp
+244,AFGS-PDF2-244,Mfs MFS9900 CZ necklace,MFS,MFS9900,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_244.webp
+245,AFGS-PDF2-245,MFS9900 CZ necklace,,MFS9900,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_245.webp
+246,AFGS-PDF2-246,Mfs MFS9900 CZ necklace,MFS,MFS9900,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_246.webp
+247,AFGS-PDF2-247,Adhya Store Catalogue Item — Design #247,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_247.webp
+248,AFGS-PDF2-248,MFS9510 Rani Haram,,MFS9510,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_248.webp
+249,AFGS-PDF2-249,MFS9510 Rani Haram,,MFS9510,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_249.webp
+250,AFGS-PDF2-250,MFS9510 Rani Haram,,MFS9510,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_250.webp
+251,AFGS-PDF2-251,MFS9510 Rani Haram,,MFS9510,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_251.webp
+252,AFGS-PDF2-252,MFS9510 Rani Haram,,MFS9510,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_252.webp
+253,AFGS-PDF2-253,MFS9720 Panchaloha moti mala,,MFS9720,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_253.webp
+254,AFGS-PDF2-254,MFS9720 Panchaloha moti mala,,MFS9720,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_254.webp
+255,AFGS-PDF2-255,MFS9720 Panchaloha moti mala,,MFS9720,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_255.webp
+256,AFGS-PDF2-256,MFS9580 Panchaloha necklace,,MFS9580,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_256.webp
+257,AFGS-PDF2-257,MFS9660 Panchaloha necklace,,MFS9660,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_257.webp
+258,AFGS-PDF2-258,MFS9590 Panchaloha necklace,,MFS9590,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_258.webp
+259,AFGS-PDF2-259,MFS9650 Panchaloha necklace,,MFS9650,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_259.webp
+260,AFGS-PDF2-260,MFS9380 Panchaloha necklace,,MFS9380,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_260.webp
+261,AFGS-PDF2-261,MFS9380 Panchaloha necklace,,MFS9380,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_261.webp
+262,AFGS-PDF2-262,MFS9450 Panchaloha necklace,,MFS9450,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_262.webp
+263,AFGS-PDF2-263,MFS9450 Panchaloha necklace,,MFS9450,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_263.webp
+264,AFGS-PDF2-264,Ffashion Fewellery MFS 9150 CZ earrings,MFS,MFS 9150,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_264.webp
+265,AFGS-PDF2-265,Fashion Fewellery MFS 9150,MFS,MFS 9150,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_265.webp
+266,AFGS-PDF2-266,Fashion Fewellerg MFS9150,,MFS9150,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_266.webp
+267,AFGS-PDF2-267,Fashion Fewellerg MFS9150,,MFS9150,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_267.webp
+268,AFGS-PDF2-268,MFS9420 AD Bangles,,MFS9420,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_268.webp
+269,AFGS-PDF2-269,MFS9380 AD Bangles,,MFS9380,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_269.webp
+270,AFGS-PDF2-270,MFS9430 AD Bangles,,MFS9430,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_270.webp
+271,AFGS-PDF2-271,Fashion Fewellery MFS9190,,MFS9190,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_271.webp
+272,AFGS-PDF2-272,Fashion Jewellery MFS9190,,MFS9190,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_272.webp
+273,AFGS-PDF2-273,Fashion Fewellerg MFS9190,,MFS9190,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_273.webp
+274,AFGS-PDF2-274,Fashion Fewellerg MFS9190,,MFS9190,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_274.webp
+275,AFGS-PDF2-275,Mfs Hoshion MFS 9400,MFS,MFS 9400,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_275.webp
+276,AFGS-PDF2-276,Ohrehion Hew MFS 9400,MFS,MFS 9400,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_276.webp
+277,AFGS-PDF2-277,MFS 9400 CZ Earrings,MFS,MFS 9400,bangles-fashion-accessories-4,,price_pending,False,/media/product-images/ecom2-catalogue/page_277.webp
+278,AFGS-PDF2-278,MFS97800 VictorianBridal set,,MFS97800,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_278.webp
+279,AFGS-PDF2-279,MFS97800 Victorian Bridal set,,MFS97800,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_279.webp
+280,AFGS-PDF2-280,MFS97800 Victorian Bridal set,,MFS97800,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_280.webp
+281,AFGS-PDF2-281,MFS98500 Victorian Bridal set,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_281.webp
+282,AFGS-PDF2-282,MFS98500 VictorianBridalset,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_282.webp
+283,AFGS-PDF2-283,MFS98500 VictorianBridalset,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_283.webp
+284,AFGS-PDF2-284,MFS98500 VictorianBridalset,,MFS98500,bangles-fashion-accessories-6,,price_pending,False,/media/product-images/ecom2-catalogue/page_284.webp
+285,AFGS-PDF2-285,MFS9430 Premium Necklace,,MFS9430,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_285.webp
+286,AFGS-PDF2-286,MFS9430 Premium Necklace,,MFS9430,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_286.webp
+287,AFGS-PDF2-287,MFS9430 Premium Necklace,,MFS9430,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_287.webp
+288,AFGS-PDF2-288,MFS9150 Antique hair choti,,MFS9150,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_288.webp
+289,AFGS-PDF2-289,MFS 9150 Antique hair choti,MFS,MFS 9150,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_289.webp
+290,AFGS-PDF2-290,MFS9150 Antique hair choti,,MFS9150,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_290.webp
+291,AFGS-PDF2-291,Mfs MFS 9470 AD Bangles,MFS,MFS 9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_291.webp
+292,AFGS-PDF2-292,Mfs MFS 9470 AD Bangles,MFS,MFS 9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_292.webp
+293,AFGS-PDF2-293,Mfs MFS 9470 AD Bangles,MFS,MFS 9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_293.webp
+294,AFGS-PDF2-294,MFS9470 AD Bangles,,MFS9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_294.webp
+295,AFGS-PDF2-295,MFS9470 ADBangles,,MFS9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_295.webp
+296,AFGS-PDF2-296,Mfs MFS9470 AD Bangles,MFS,MFS9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_296.webp
+297,AFGS-PDF2-297,Mfs MFS9470 AD Bangles,MFS,MFS9470,bangles-fashion-accessories-1,,price_pending,False,/media/product-images/ecom2-catalogue/page_297.webp
+298,AFGS-PDF2-298,MFS9585 Panchaloha moti mala,,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_298.webp
+299,AFGS-PDF2-299,MFS9585 Panchaloha moti mala,,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_299.webp
+300,AFGS-PDF2-300,MFS9585 Panchaloha moti mala,,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_300.webp
+301,AFGS-PDF2-301,Mfs MFS9585 Panchaloha moti mala,MFS,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_301.webp
+302,AFGS-PDF2-302,MFS9585 Panchaloha moti mala,,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_302.webp
+303,AFGS-PDF2-303,Mfs MFS9585 Panchaloha moti mala,MFS,MFS9585,bangles-fashion-accessories-3,,price_pending,False,/media/product-images/ecom2-catalogue/page_303.webp
+304,AFGS-PDF2-304,Adhya Store Catalogue Item — Design #304,,,bangles-fashion-accessories,,price_pending,True,/media/product-images/ecom2-catalogue/page_304.webp

@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FileText, Download, Plus, Check, Shield, HeartPulse, Ticket, Factory, Tag, IndianRupee } from "lucide-react";
+import { FileText, Download, Upload, Plus, Check, Shield, HeartPulse, Ticket, Factory, Tag, IndianRupee, Package } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card } from "@/components/ui/DesignSystem";
@@ -243,12 +243,15 @@ export function InvoicesPanel() {
 
 export function PricingManagerPanel() {
   const qc = useQueryClient();
-  const [productId, setProductId] = useState("");
-  const [mrp, setMrp] = useState("");
-  const [retail, setRetail] = useState("");
-  const [wholesale, setWholesale] = useState("");
+  const { accessToken } = useAuthStore();
+  const [filterMode, setFilterMode] = useState<"all" | "pending" | "priced">("all");
+  const [search, setSearch] = useState("");
+  const [edits, setEdits] = useState<Record<number, { mrp?: string; retail?: string; wholesale?: string }>>({});
   const [preview, setPreview] = useState<any>(null);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [csvPreview, setCsvPreview] = useState<any>(null);
   const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
 
   const { data: prods } = useQuery({
     queryKey: ["cm-products-pricing"],
@@ -260,24 +263,42 @@ export function PricingManagerPanel() {
     queryFn: () => apiFetch("/admin/price-history?limit=30"),
   });
 
+  const allItems: any[] = prods?.items || [];
+  const pendingCount = allItems.filter((p) => Number(p.shop_selling_price || 0) <= 0).length;
+  const filteredItems = allItems.filter((p) => {
+    const sp = Number(p.shop_selling_price || 0);
+    if (filterMode === "pending" && sp > 0) return false;
+    if (filterMode === "priced" && sp <= 0) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (p.name || "").toLowerCase().includes(q) || (p.sku || "").toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  const editedEntries = Object.entries(edits).filter(([, v]) => v.retail && Number(v.retail) > 0);
+
   const mut = useMutation({
     mutationFn: (confirm: boolean) =>
       apiFetch("/admin/pricing/bulk-update", {
         method: "POST",
         body: JSON.stringify({
           confirm,
-          items: [{
-            product_id: Number(productId),
-            mrp: mrp ? Number(mrp) : undefined,
-            selling_price: Number(retail),
-            wholesale_price: wholesale ? Number(wholesale) : undefined,
-          }],
+          publish_priced: true,
+          items: editedEntries.map(([pid, v]) => ({
+            product_id: Number(pid),
+            mrp: v.mrp ? Number(v.mrp) : undefined,
+            selling_price: Number(v.retail),
+            wholesale_price: v.wholesale ? Number(v.wholesale) : undefined,
+          })),
         }),
       }),
     onSuccess: (res: any) => {
+      setErrMsg("");
       if (res.confirmed) {
-        setMsg(`Updated ${res.affected_count} product price(s) and recorded price history.`);
+        setMsg(`Updated ${res.affected_count} product price(s), published priced drafts, and refreshed live storefront.`);
         setPreview(null);
+        setEdits({});
         qc.invalidateQueries({ queryKey: ["cm-products-pricing"] });
         qc.invalidateQueries({ queryKey: ["admin-price-history"] });
         qc.invalidateQueries({ queryKey: ["products"] });
@@ -286,53 +307,230 @@ export function PricingManagerPanel() {
         setPreview(res);
       }
     },
-    onError: (e: any) => setMsg(e.message || "Price update failed"),
+    onError: (e: any) => setErrMsg(e.message || "Price update failed"),
   });
+
+  const csvMut = useMutation({
+    mutationFn: async (confirm: boolean) => {
+      if (!csvFile) throw new Error("Choose a CSV file first.");
+      const formData = new FormData();
+      formData.append("file", csvFile);
+      const res = await fetch(`${API_BASE}/admin/pricing/import-csv?confirm=${confirm ? "true" : "false"}&publish_priced=true`, {
+        method: "POST",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: formData,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || "CSV import failed");
+      return body;
+    },
+    onSuccess: (res: any) => {
+      setErrMsg("");
+      if (res.confirmed) {
+        setMsg(`CSV Applied: ${res.affected_count} product(s) updated live (${res.error_count} row error(s)).`);
+        setCsvPreview(null);
+        setCsvFile(null);
+        qc.invalidateQueries({ queryKey: ["cm-products-pricing"] });
+        qc.invalidateQueries({ queryKey: ["admin-price-history"] });
+        qc.invalidateQueries({ queryKey: ["products"] });
+        qc.invalidateQueries({ queryKey: ["storefront-bff"] });
+      } else {
+        setCsvPreview(res);
+      }
+    },
+    onError: (e: any) => setErrMsg(e.message || "CSV import failed"),
+  });
+
+  const downloadCsv = async (pendingOnly: boolean) => {
+    try {
+      const res = await fetch(`${API_BASE}/admin/pricing/export-csv?price_pending_only=${pendingOnly ? "true" : "false"}`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) throw new Error("Failed to export pricing CSV");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = pendingOnly ? "adhya_price_pending.csv" : "adhya_product_pricing.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setErrMsg(e.message || "Export failed");
+    }
+  };
 
   return (
     <Card className="p-6 space-y-5">
-      <h2 className="text-xl font-extrabold text-[#102A56] flex items-center gap-2">
-        <IndianRupee className="w-5 h-5 text-[#2563EB]" /> Advanced Product Pricing Management
-      </h2>
-      <div className="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
-        <div className="md:col-span-2">
-          <label className="text-xs font-bold text-slate-600">Select Product</label>
-          <select value={productId} onChange={(e) => setProductId(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm">
-            <option value="">Choose product...</option>
-            {(prods?.items || []).slice(0, 100).map((p: any) => (
-              <option key={p.id} value={p.id}>{p.sku} — {p.name} (₹{p.shop_selling_price})</option>
-            ))}
-          </select>
-        </div>
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <label className="text-xs font-bold text-slate-600">MRP (₹)</label>
-          <input type="number" value={mrp} onChange={(e) => setMrp(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+          <h2 className="text-xl font-extrabold text-[#102A56] flex items-center gap-2">
+            <IndianRupee className="w-5 h-5 text-[#2563EB]" /> Individual &amp; Bulk Product Pricing Management
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            {allItems.length} total products • <strong className="text-amber-600">{pendingCount} price pending</strong> • All confirmed changes sync immediately to the live storefront.
+          </p>
         </div>
-        <div>
-          <label className="text-xs font-bold text-slate-600">Retail Price (₹)</label>
-          <input type="number" value={retail} onChange={(e) => setRetail(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-        </div>
-        <div>
-          <label className="text-xs font-bold text-slate-600">Wholesale Price (₹)</label>
-          <input type="number" value={wholesale} onChange={(e) => setWholesale(e.target.value)} className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-200 text-sm" />
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <Button size="sm" variant="outline" disabled={!productId || !retail} onClick={() => mut.mutate(false)}>
-          Preview Price Change
-        </Button>
-        {preview && (
-          <Button size="sm" onClick={() => mut.mutate(true)}>
-            <Check className="w-4 h-4" /> Confirm &amp; Save Price History
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => downloadCsv(false)}>
+            <Download className="w-3.5 h-3.5" /> Export All Pricing CSV
           </Button>
-        )}
+          <Button size="sm" variant="outline" onClick={() => downloadCsv(true)}>
+            <Download className="w-3.5 h-3.5" /> Export Price-Pending ({pendingCount})
+          </Button>
+        </div>
       </div>
-      {preview && (
-        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs">
-          Affected: {preview.affected_count} item(s). {(preview.changes || []).map((c: any) => `${c.sku}: ₹${c.old_selling_price} → ₹${c.new_selling_price}`).join(", ")}
+
+      {/* CSV Bulk Upload */}
+      <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="text-xs font-extrabold text-[#102A56] flex items-center gap-1.5">
+            <Upload className="w-4 h-4 text-[#7C3AED]" /> Bulk Price Import via CSV (Preview → Confirm)
+          </div>
+          <p className="text-[11px] text-slate-500">
+            Fill <code>new_selling_price</code> (and optional <code>new_mrp</code>, <code>new_wholesale_price</code>) in the exported sheet, then upload.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            type="file"
+            accept=".csv,text/csv"
+            onChange={(e) => {
+              setCsvFile(e.target.files?.[0] || null);
+              setCsvPreview(null);
+            }}
+            className="text-xs"
+          />
+          <Button size="sm" variant="outline" disabled={!csvFile || csvMut.isPending} onClick={() => csvMut.mutate(false)}>
+            Preview CSV
+          </Button>
+          {csvPreview && csvPreview.affected_count > 0 && (
+            <Button size="sm" disabled={csvMut.isPending} onClick={() => csvMut.mutate(true)}>
+              <Check className="w-3.5 h-3.5" /> Confirm {csvPreview.affected_count} CSV Prices
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {csvPreview && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+          <div className="font-bold text-amber-900">
+            CSV Preview: {csvPreview.affected_count} valid update(s), {csvPreview.skipped_count} skipped, {csvPreview.error_count} error(s).
+          </div>
+          {(csvPreview.errors || []).slice(0, 5).map((e: any, idx: number) => (
+            <div key={idx} className="text-red-700">Row {e.row} ({e.sku}): {e.error}</div>
+          ))}
         </div>
       )}
+
       {msg && <div className="text-xs font-bold text-[#16A34A] bg-emerald-50 px-3 py-2 rounded-xl">{msg}</div>}
+      {errMsg && <div className="text-xs font-bold text-red-700 bg-red-50 px-3 py-2 rounded-xl">{errMsg}</div>}
+
+      {/* Filter & Inline Multi-Row Quick Editor */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex gap-1.5">
+          {(["all", "pending", "priced"] as const).map((m) => (
+            <button
+              key={m}
+              onClick={() => setFilterMode(m)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold border ${
+                filterMode === m ? "bg-[#102A56] text-white border-[#102A56]" : "bg-white text-slate-600 border-slate-200"
+              }`}
+            >
+              {m === "all" ? `All (${allItems.length})` : m === "pending" ? `Price Pending (${pendingCount})` : `Priced (${allItems.length - pendingCount})`}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            type="text"
+            placeholder="Search SKU or product name..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-60"
+          />
+          <Button size="sm" variant="outline" disabled={editedEntries.length === 0 || mut.isPending} onClick={() => mut.mutate(false)}>
+            Preview ({editedEntries.length})
+          </Button>
+          {preview && (
+            <Button size="sm" disabled={mut.isPending} onClick={() => mut.mutate(true)}>
+              <Check className="w-4 h-4" /> Confirm &amp; Publish ({preview.affected_count})
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {preview && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs">
+          <strong>Batch Preview ({preview.affected_count} item(s)):</strong>{" "}
+          {(preview.changes || []).map((c: any) => `${c.sku}: ₹${c.old_selling_price} → ₹${c.new_selling_price}`).join(" | ")}
+        </div>
+      )}
+
+      <div className="overflow-x-auto max-h-[420px] border border-slate-200 rounded-xl">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 text-slate-600 uppercase font-bold sticky top-0">
+            <tr>
+              <th className="p-2.5">SKU &amp; Product</th>
+              <th className="p-2.5">Current (MRP / Retail)</th>
+              <th className="p-2.5">New MRP (₹)</th>
+              <th className="p-2.5">New Retail (₹)</th>
+              <th className="p-2.5">Wholesale (₹)</th>
+              <th className="p-2.5">Status</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filteredItems.slice(0, 80).map((p: any) => {
+              const e = edits[p.id] || {};
+              return (
+                <tr key={p.id} className="hover:bg-slate-50/70">
+                  <td className="p-2.5">
+                    <div className="font-mono text-[11px] text-slate-500">{p.sku}</div>
+                    <div className="font-semibold text-[#102A56] line-clamp-1">{p.name}</div>
+                  </td>
+                  <td className="p-2.5 whitespace-nowrap">
+                    ₹{Number(p.mrp || 0)} / <strong>₹{Number(p.shop_selling_price || 0)}</strong>
+                  </td>
+                  <td className="p-2.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder={String(p.mrp || "")}
+                      value={e.mrp ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [p.id]: { ...e, mrp: ev.target.value } })}
+                      className="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                    />
+                  </td>
+                  <td className="p-2.5">
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder={String(p.shop_selling_price || "Set ₹")}
+                      value={e.retail ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [p.id]: { ...e, retail: ev.target.value } })}
+                      className="w-24 px-2 py-1 rounded-lg border border-blue-200 text-xs font-bold"
+                    />
+                  </td>
+                  <td className="p-2.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder="Optional"
+                      value={e.wholesale ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [p.id]: { ...e, wholesale: ev.target.value } })}
+                      className="w-24 px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                    />
+                  </td>
+                  <td className="p-2.5">
+                    <Badge tone={Number(p.shop_selling_price || 0) > 0 ? "green" : "amber"}>
+                      {Number(p.shop_selling_price || 0) > 0 ? p.publication_status : "price pending"}
+                    </Badge>
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
 
       <div className="pt-4 border-t border-slate-100 space-y-2">
         <h3 className="text-sm font-extrabold text-[#102A56]">Recent Price Change History</h3>
@@ -365,6 +563,150 @@ export function PricingManagerPanel() {
             </tbody>
           </table>
         </div>
+      </div>
+    </Card>
+  );
+}
+
+export function BulkInventoryPanel({ items }: { items: any[] }) {
+  const qc = useQueryClient();
+  const [search, setSearch] = useState("");
+  const [stockFilter, setStockFilter] = useState<"all" | "zero" | "low">("all");
+  const [edits, setEdits] = useState<Record<number, { qty?: string; reorder?: string }>>({});
+  const [msg, setMsg] = useState("");
+  const [errMsg, setErrMsg] = useState("");
+
+  const filtered = items.filter((i) => {
+    if (stockFilter === "zero" && i.quantity_available > 0) return false;
+    if (stockFilter === "low" && i.quantity_available > (i.reorder_level ?? 5)) return false;
+    if (search.trim()) {
+      const q = search.trim().toLowerCase();
+      return (i.product_name || "").toLowerCase().includes(q) || (i.sku || "").toLowerCase().includes(q);
+    }
+    return true;
+  });
+
+  const pendingEdits = Object.entries(edits).filter(([, v]) => v.qty !== undefined && v.qty !== "");
+
+  const bulkMut = useMutation({
+    mutationFn: () =>
+      apiFetch("/inventory/bulk-adjust", {
+        method: "POST",
+        body: JSON.stringify({
+          items: pendingEdits.map(([invId, v]) => ({
+            inventory_id: Number(invId),
+            set_quantity: Number(v.qty),
+            reorder_level: v.reorder ? Number(v.reorder) : undefined,
+            note: "Admin bulk stock update",
+          })),
+        }),
+      }),
+    onSuccess: (res: any) => {
+      setErrMsg("");
+      setMsg(`Updated stock for ${res.updated_count} item(s). Customer availability synced live.`);
+      setEdits({});
+      qc.invalidateQueries({ queryKey: ["admin-inv"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["storefront-bff"] });
+    },
+    onError: (e: any) => setErrMsg(e.message || "Bulk stock update failed"),
+  });
+
+  const zeroCount = items.filter((i) => i.quantity_available <= 0).length;
+
+  return (
+    <Card className="p-5 space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 className="font-bold text-brand-navy flex items-center gap-2">
+            <Package className="w-5 h-5 text-[#2563EB]" /> Inventory &amp; Bulk Stock Management ({items.length} SKUs)
+          </h2>
+          <p className="text-xs text-slate-500">
+            {zeroCount} out-of-stock / unconfigured SKUs • Atomic stock locking active (oversell protected).
+          </p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex gap-1">
+            {(["all", "zero", "low"] as const).map((f) => (
+              <button
+                key={f}
+                onClick={() => setStockFilter(f)}
+                className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                  stockFilter === f ? "bg-[#102A56] text-white border-[#102A56]" : "bg-white text-slate-600 border-slate-200"
+                }`}
+              >
+                {f === "all" ? "All" : f === "zero" ? `Out of Stock (${zeroCount})` : "Low Stock"}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            placeholder="Search SKU or product..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-52"
+          />
+          <Button size="sm" disabled={pendingEdits.length === 0 || bulkMut.isPending} onClick={() => bulkMut.mutate()}>
+            <Check className="w-3.5 h-3.5" /> Save Stock ({pendingEdits.length})
+          </Button>
+        </div>
+      </div>
+
+      {msg && <div className="text-xs font-bold text-[#16A34A] bg-emerald-50 px-3 py-2 rounded-xl">{msg}</div>}
+      {errMsg && <div className="text-xs font-bold text-red-700 bg-red-50 px-3 py-2 rounded-xl">{errMsg}</div>}
+
+      <div className="overflow-x-auto max-h-[480px] border border-slate-200 rounded-xl">
+        <table className="w-full text-xs text-left">
+          <thead className="bg-slate-50 text-slate-600 uppercase font-bold sticky top-0">
+            <tr>
+              <th className="p-2.5">SKU</th>
+              <th className="p-2.5">Product</th>
+              <th className="p-2.5">On Hand</th>
+              <th className="p-2.5">Reserved</th>
+              <th className="p-2.5">Available</th>
+              <th className="p-2.5">Set On-Hand Qty</th>
+              <th className="p-2.5">Low-Stock Alert</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-slate-100">
+            {filtered.slice(0, 100).map((i: any) => {
+              const e = edits[i.inventory_id] || {};
+              return (
+                <tr key={i.inventory_id} className="hover:bg-slate-50/70">
+                  <td className="p-2.5 font-mono text-[11px]">{i.sku}</td>
+                  <td className="p-2.5 font-medium text-[#102A56]">{i.product_name} ({i.variant_title})</td>
+                  <td className="p-2.5">{i.quantity_on_hand}</td>
+                  <td className="p-2.5">{i.quantity_reserved}</td>
+                  <td className="p-2.5">
+                    <Badge tone={i.quantity_available <= 0 ? "red" : i.quantity_available <= (i.reorder_level ?? 5) ? "amber" : "green"}>
+                      {i.quantity_available}
+                    </Badge>
+                  </td>
+                  <td className="p-2.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder={String(i.quantity_on_hand)}
+                      value={e.qty ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [i.inventory_id]: { ...e, qty: ev.target.value } })}
+                      className="w-20 px-2 py-1 rounded-lg border border-blue-200 text-xs font-bold"
+                    />
+                  </td>
+                  <td className="p-2.5">
+                    <input
+                      type="number"
+                      min="0"
+                      placeholder={String(i.reorder_level ?? 5)}
+                      value={e.reorder ?? ""}
+                      onChange={(ev) => setEdits({ ...edits, [i.inventory_id]: { ...e, reorder: ev.target.value } })}
+                      className="w-16 px-2 py-1 rounded-lg border border-slate-200 text-xs"
+                    />
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
       </div>
     </Card>
   );

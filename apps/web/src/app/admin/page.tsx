@@ -13,6 +13,7 @@ import {
   OrderItemFulfilmentCard,
   InvoicesPanel,
   PricingManagerPanel,
+  BulkInventoryPanel,
   CouponsPanel,
   SuppliersAndBrandsPanel,
   ReportsAndHealthPanel,
@@ -617,35 +618,7 @@ export default function AdminPortalPage() {
 
       {tab === "products" && <ProductManager categories={catsData?.categories || []} />}
 
-      {tab === "inventory" && (
-        <Card className="p-5">
-          <h2 className="font-bold text-brand-navy mb-3">Inventory & Stock Levels</h2>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm text-left">
-              <thead className="text-xs text-brand-muted border-b">
-                <tr>
-                  <th className="py-2">SKU</th>
-                  <th className="py-2">Product</th>
-                  <th className="py-2">On Hand</th>
-                  <th className="py-2">Reserved</th>
-                  <th className="py-2">Available</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(invData?.items || []).map((i: any) => (
-                  <tr key={i.inventory_id} className="border-b last:border-0">
-                    <td className="py-2.5 font-mono text-xs">{i.sku}</td>
-                    <td className="py-2.5 font-medium">{i.product_name} ({i.variant_title})</td>
-                    <td className="py-2.5">{i.quantity_on_hand}</td>
-                    <td className="py-2.5">{i.quantity_reserved}</td>
-                    <td className="py-2.5 font-bold">{i.quantity_available}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </Card>
-      )}
+      {tab === "inventory" && <BulkInventoryPanel items={invData?.items || []} />}
 
       {tab === "orders" && (
         <Card className="p-6 space-y-4">

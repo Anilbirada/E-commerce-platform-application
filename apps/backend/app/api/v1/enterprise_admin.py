@@ -6,7 +6,7 @@ from pathlib import Path
 import secrets
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 try:
@@ -586,6 +586,7 @@ class BulkPriceItem(BaseModel):
 
 class BulkPriceUpdateIn(BaseModel):
     confirm: bool = False
+    publish_priced: bool = True
     items: List[BulkPriceItem]
 
 
@@ -601,8 +602,8 @@ def bulk_update_prices(
         prod = db.get(Product, row.product_id)
         if not prod:
             continue
-        if row.selling_price < 0 or (row.mrp is not None and row.mrp < 0) or (row.wholesale_price is not None and row.wholesale_price < 0):
-            raise HTTPException(status_code=400, detail=f"Prices cannot be negative for product {prod.id}.")
+        if row.selling_price <= 0 or (row.mrp is not None and row.mrp < 0) or (row.wholesale_price is not None and row.wholesale_price < 0):
+            raise HTTPException(status_code=400, detail=f"Selling price must be > 0 and prices cannot be negative for product {prod.id}.")
         effective_mrp = row.mrp if row.mrp is not None else prod.mrp
         if effective_mrp and effective_mrp > 0 and row.selling_price > effective_mrp:
             raise HTTPException(status_code=400, detail=f"Selling price cannot exceed MRP for product {prod.id}.")
@@ -612,19 +613,29 @@ def bulk_update_prices(
             "name": prod.name,
             "old_selling_price": float(prod.selling_price),
             "new_selling_price": float(row.selling_price),
+            "old_mrp": float(prod.mrp),
+            "new_mrp": float(effective_mrp if effective_mrp else row.selling_price),
+            "will_publish": bool(payload.publish_priced and prod.publication_status == "draft"),
         })
         if payload.confirm:
             prev = prod.selling_price
             if row.mrp is not None:
                 prod.mrp = row.mrp
+            elif not prod.mrp or prod.mrp < row.selling_price:
+                prod.mrp = row.selling_price
             prod.selling_price = row.selling_price
             if row.wholesale_price is not None:
                 prod.wholesale_price = row.wholesale_price
             prod.verification_status = "verified"
+            if payload.publish_priced and prod.publication_status == "draft":
+                prod.publication_status = "published"
+                prod.status = "active"
             for v in prod.variants:
                 v.selling_price = row.selling_price
                 if row.mrp is not None:
                     v.mrp = row.mrp
+                elif not v.mrp or v.mrp < row.selling_price:
+                    v.mrp = row.selling_price
                 if row.wholesale_price is not None:
                     v.wholesale_price = row.wholesale_price
             db.add(ProductPriceHistory(
@@ -643,6 +654,173 @@ def bulk_update_prices(
         cache_invalidate_prefix("products:public:")
         cache_invalidate_prefix("categories:")
     return {"confirmed": payload.confirm, "affected_count": len(preview), "changes": preview}
+
+
+@router.get("/pricing/export-csv")
+def export_pricing_csv(
+    price_pending_only: bool = Query(False),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    stmt = select(Product).where(Product.status != "archived").order_by(Product.sku.asc())
+    if price_pending_only:
+        stmt = stmt.where(or_(Product.selling_price == 0, Product.selling_price.is_(None)))
+    products = db.execute(stmt).scalars().all()
+    cat_map = {c.id: c.name for c in db.execute(select(Category)).scalars().all()}
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "sku",
+        "product_name",
+        "category",
+        "current_mrp",
+        "current_selling_price",
+        "current_wholesale_price",
+        "new_mrp",
+        "new_selling_price",
+        "new_wholesale_price",
+        "publication_status",
+    ])
+    for p in products:
+        writer.writerow([
+            p.sku,
+            p.name,
+            cat_map.get(p.category_id, ""),
+            float(p.mrp or 0),
+            float(p.selling_price or 0),
+            float(p.wholesale_price) if p.wholesale_price is not None else "",
+            float(p.mrp or 0) if p.mrp and p.mrp > 0 else "",
+            float(p.selling_price or 0) if p.selling_price and p.selling_price > 0 else "",
+            float(p.wholesale_price) if p.wholesale_price is not None else "",
+            p.publication_status,
+        ])
+    filename = "adhya_price_pending.csv" if price_pending_only else "adhya_product_pricing.csv"
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@router.post("/pricing/import-csv")
+async def import_pricing_csv(
+    request: Request,
+    file: UploadFile = File(...),
+    confirm: bool = Query(False),
+    publish_priced: bool = Query(True),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    raw = await file.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or "sku" not in [f.strip().lower() for f in reader.fieldnames]:
+        raise HTTPException(status_code=400, detail="CSV must include a 'sku' column and 'new_selling_price' (or 'selling_price').")
+
+    changes: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    skipped = 0
+
+    for row_idx, raw_row in enumerate(reader, start=2):
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
+        sku = row.get("sku", "")
+        if not sku:
+            skipped += 1
+            continue
+        sp_str = row.get("new_selling_price") or row.get("selling_price") or ""
+        mrp_str = row.get("new_mrp") or row.get("mrp") or ""
+        ws_str = row.get("new_wholesale_price") or row.get("wholesale_price") or ""
+        if not sp_str:
+            skipped += 1
+            continue
+
+        prod = db.execute(select(Product).where(Product.sku == sku)).scalar_one_or_none()
+        if not prod:
+            errors.append({"row": row_idx, "sku": sku, "error": "SKU not found"})
+            continue
+
+        try:
+            new_sp = Decimal(sp_str)
+            new_mrp = Decimal(mrp_str) if mrp_str else (prod.mrp if prod.mrp and prod.mrp >= new_sp else new_sp)
+            new_ws = Decimal(ws_str) if ws_str else None
+        except Exception:
+            errors.append({"row": row_idx, "sku": sku, "error": "Invalid numeric price format"})
+            continue
+
+        if new_sp <= 0:
+            errors.append({"row": row_idx, "sku": sku, "error": "Selling price must be greater than 0"})
+            continue
+        if new_mrp < 0 or (new_ws is not None and new_ws < 0):
+            errors.append({"row": row_idx, "sku": sku, "error": "Prices cannot be negative"})
+            continue
+        if new_mrp > 0 and new_sp > new_mrp:
+            errors.append({"row": row_idx, "sku": sku, "error": f"Selling price ({new_sp}) cannot exceed MRP ({new_mrp})"})
+            continue
+
+        changes.append({
+            "row": row_idx,
+            "product_id": prod.id,
+            "sku": prod.sku,
+            "name": prod.name,
+            "old_selling_price": float(prod.selling_price or 0),
+            "new_selling_price": float(new_sp),
+            "old_mrp": float(prod.mrp or 0),
+            "new_mrp": float(new_mrp),
+            "will_publish": bool(publish_priced and prod.publication_status == "draft"),
+        })
+
+        if confirm:
+            prev = prod.selling_price or Decimal("0.00")
+            prod.mrp = new_mrp
+            prod.selling_price = new_sp
+            if new_ws is not None:
+                prod.wholesale_price = new_ws
+            prod.verification_status = "verified"
+            if publish_priced and prod.publication_status == "draft":
+                prod.publication_status = "published"
+                prod.status = "active"
+            for v in prod.variants:
+                v.mrp = new_mrp
+                v.selling_price = new_sp
+                if new_ws is not None:
+                    v.wholesale_price = new_ws
+            db.add(ProductPriceHistory(
+                product_id=prod.id,
+                previous_online_reference_price=prev,
+                new_online_reference_price=new_sp,
+                source_name="Admin CSV Bulk Price Import",
+                price_difference=new_sp - prev,
+                update_status="approved",
+                approved_by_id=admin.id,
+            ))
+
+    if confirm and changes:
+        record_audit_log(
+            db,
+            admin.id,
+            "pricing.csv_import",
+            "product",
+            "csv_bulk",
+            {"updated_count": len(changes), "error_count": len(errors)},
+            request,
+        )
+        db.commit()
+        cache_invalidate_prefix("products:public:")
+        cache_invalidate_prefix("categories:")
+
+    return {
+        "confirmed": confirm,
+        "affected_count": len(changes),
+        "skipped_count": skipped,
+        "error_count": len(errors),
+        "errors": errors[:50],
+        "changes": changes[:100],
+    }
 
 
 @router.get("/price-history")

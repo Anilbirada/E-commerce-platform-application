@@ -93,6 +93,66 @@ def adjust_stock(
     return {"inventory_id": inv.id, "quantity_on_hand": inv.quantity_on_hand, "quantity_available": inv.quantity_available}
 
 
+class BulkStockItem(BaseModel):
+    inventory_id: int
+    set_quantity: Optional[int] = None
+    quantity_delta: Optional[int] = None
+    reorder_level: Optional[int] = None
+    note: Optional[str] = None
+
+
+class BulkStockRequest(BaseModel):
+    items: List[BulkStockItem]
+
+
+@router.post("/inventory/bulk-adjust")
+def bulk_adjust_stock(
+    payload: BulkStockRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("inventory:manage")),
+):
+    """Bulk add/set stock and low-stock thresholds across multiple imported products atomically."""
+    updated = []
+    for row in payload.items:
+        inv = db.execute(select(Inventory).where(Inventory.id == row.inventory_id).with_for_update()).scalar_one_or_none()
+        if not inv:
+            continue
+        old_qty = inv.quantity_on_hand
+        if row.set_quantity is not None:
+            new_qty = row.set_quantity
+            delta = new_qty - old_qty
+        elif row.quantity_delta is not None:
+            delta = row.quantity_delta
+            new_qty = old_qty + delta
+        else:
+            delta = 0
+            new_qty = old_qty
+        if new_qty < 0 or new_qty < inv.quantity_reserved:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Inventory #{inv.id}: stock ({new_qty}) cannot be negative or below reserved ({inv.quantity_reserved}).",
+            )
+        inv.quantity_on_hand = new_qty
+        if row.reorder_level is not None and row.reorder_level >= 0:
+            inv.reorder_level = row.reorder_level
+        if delta != 0:
+            db.add(StockMovement(
+                inventory_id=inv.id,
+                movement_type="bulk_adjustment",
+                quantity_delta=delta,
+                balance_after=new_qty,
+                reference_type="bulk_stock_update",
+                note=row.note or "Bulk Admin Stock Update",
+                actor_user_id=admin.id,
+            ))
+        updated.append({"inventory_id": inv.id, "old_qty": old_qty, "new_qty": new_qty, "available": inv.quantity_available})
+    record_audit_log(db, admin.id, "inventory.bulk_adjust", "inventory", "bulk", {"count": len(updated)}, request)
+    db.commit()
+    cache_invalidate_prefix("products:public:")
+    return {"updated_count": len(updated), "items": updated}
+
+
 @router.get("/inventory/movements")
 def list_movements(
     inventory_id: Optional[int] = None,
