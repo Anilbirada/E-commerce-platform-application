@@ -1,0 +1,21 @@
+# 06. Complete Bug Resolution Register (`BUG-017`–`BUG-030`)
+## ADHYA FANCY GENERAL STORE — Final Release Verification
+
+| Bug ID | Sev / Pri | Root Cause | Files Changed | Fix Implemented | Automated Test | Final Status |
+|---|---|---|---|---|---|---|
+| **BUG-017** | S1 / P0 | Render ephemeral disk wiped uploaded product images; `ProductManager` used raw `img.url` | `0004_stored_media.py`, `models/media.py`, `storage.py`, `main.py`, `ProductManager.tsx` | PostgreSQL `stored_media` persistence + `GET /media/public/{path}` (`CORP: cross-origin`, `immutable`) + `resolveMediaUrl()` | `test_bug017_durable_db_media_survives_disk_wipe_and_reorder` (PASS) | **FIXED & VERIFIED** |
+| **BUG-018** | S1 / P0 | No stock availability check on cart/checkout reservation | `cart_checkout.py`, `test_enterprise_backend.py` | Stock guard in cart (`409`) + atomic conditional SQL `UPDATE` in checkout | `test_bug018_concurrent_overselling_prevented_and_bug020_customer_invoice` (PASS) | **FIXED & VERIFIED** |
+| **BUG-019** | S2 / P1 | No JWT auto-refresh on 401; `/admin` rendered shell with stale user | `api.ts`, `admin/page.tsx`, `Navbar.tsx` | Single-flight `/auth/refresh` in `apiFetch` + session wipe + hydration-safe `/admin` redirect to `/auth?next=/admin` | `next build` + live prod verification | **FIXED & VERIFIED** |
+| **BUG-020** | S2 / P1 | Only admin-RBAC invoice PDF route existed | `orders_payments.py`, `account/page.tsx` | Owner-scoped `GET /api/v1/orders/{order_id}/invoice/pdf` + Download Invoice PDF button | `test_bug018_concurrent_overselling_prevented_and_bug020_customer_invoice` (PASS) | **FIXED & VERIFIED** |
+| **BUG-021** | S3 / P2 | `get_product_detail` didn't filter archived/unpublished products | `catalogue.py` | Returns `404` to non-staff for archived/draft/unpublished products | `test_bug021_bug023_bug024_bug025_and_ready_health` (PASS) | **FIXED & VERIFIED** |
+| **BUG-022** | S3 / P2 | Missing security headers on Vercel Next.js routes | `apps/web/next.config.ts` | Added `X-Frame-Options`, `X-Content-Type-Options`, `Referrer-Policy`, `Permissions-Policy`, `CSP` on `/(.*)` | Live Vercel header check | **FIXED & VERIFIED** |
+| **BUG-023** | S3 / P2 | `create_product` allowed `selling_price == 0` | `catalogue.py` | Rejects `selling_price <= 0` with `400 Bad Request` | `test_bug021_bug023_bug024_bug025_and_ready_health` (PASS) | **FIXED & VERIFIED** |
+| **BUG-024** | S3 / P2 | Unsanitized `<script>` tags accepted in product text | `security.py`, `catalogue.py` | `sanitize_plain_text()` strips `<script>` and HTML tags | `test_bug021_bug023_bug024_bug025_and_ready_health` (PASS) | **FIXED & VERIFIED** |
+| **BUG-025** | S3 / P2 | `price_asc` sorted `₹0` first; Reset Filters kept `q` | `catalogue.py`, `products/page.tsx` | SQL `CASE` puts `₹0` last; Reset Filters calls `router.replace("/products")` | `test_remediation_regression.py` + `next build` | **FIXED & VERIFIED** |
+| **BUG-026** | S3 / P2 | Queries enabled on `!!user` without `accessToken` | `b2b/page.tsx`, `ProductCard.tsx`, `Navbar.tsx` | Gated queries on `Boolean(user && accessToken)` | `tsc` + `next build` | **FIXED & VERIFIED** |
+| **BUG-027** | S3 / P2 | No mobile/tablet hamburger menu; hardcoded bottom-nav highlight | `Navbar.tsx` | Added accessible `lg:hidden` hamburger drawer + `usePathname()` dynamic active highlighting | `tsc` + `next build` | **FIXED & VERIFIED** |
+| **BUG-028** | S4 / P3 | Residual `"RSR Technologies"`, `"RSR Custom Gift"`, hardcoded `"Good Morning"` | `AdminSidebar.tsx`, `customization/page.tsx`, `admin/page.tsx` | Replaced branding with Adhya + dynamic `Asia/Kolkata` IST greeting | `tsc` + `next build` | **FIXED & VERIFIED** |
+| **BUG-029** | S4 / P3 | Missing custom `not-found.tsx` | `apps/web/src/app/not-found.tsx` | Added Adhya-branded light 404 page | `next build` (`/_not-found` static) + live 404 check | **FIXED & VERIFIED** |
+| **BUG-030** | S4 / P3 | `QA Test Notebook` (`MANUAL -QA-001`) active in prod DB | Production DB `ecom_db_x6ui` | Safely archived (`status='archived', publication_status='unpublished'`) | DB query confirmed `active_products=337` | **FIXED & VERIFIED** |
+
+**Summary**: `14 / 14` defects (`BUG-017`–`BUG-030`) resolved and verified. `0` Critical (`S1`) open, `0` High (`S2`) open.
