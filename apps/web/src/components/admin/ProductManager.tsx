@@ -26,6 +26,7 @@ const EMPTY_FORM = {
   mrp: "",
   selling_price: "",
   wholesale_price: "",
+  cost_price: "",
   gst_rate: "18.00",
   initial_stock: "0",
   low_stock_threshold: "5",
@@ -208,6 +209,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
             mrp: mrpVal,
             selling_price: sellVal,
             wholesale_price: form.wholesale_price ? Number(form.wholesale_price) : null,
+            cost_price: form.cost_price ? Number(form.cost_price) : null,
             gst_rate: Number(form.gst_rate || 18),
             stock_quantity: stockVal,
             low_stock_threshold: lowStockVal,
@@ -230,6 +232,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
             mrp: mrpVal,
             selling_price: sellVal,
             wholesale_price: form.wholesale_price ? Number(form.wholesale_price) : null,
+            cost_price: form.cost_price ? Number(form.cost_price) : null,
             gst_rate: Number(form.gst_rate || 18),
             unit_of_measurement: form.unit_of_measurement,
             warranty_info: form.warranty_info || null,
@@ -585,6 +588,10 @@ export function ProductManager({ categories }: { categories: any[] }) {
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Wholesale Price (₹)</label>
                 <input type="number" min="0" placeholder="Wholesale Price (₹)" value={form.wholesale_price} onChange={(e) => setForm({ ...form, wholesale_price: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+              </div>
+              <div>
+                <label className="block text-[11px] font-bold text-slate-600 mb-1">Purchase Cost (₹ — Admin Only)</label>
+                <input type="number" min="0" placeholder="Purchase Cost (₹)" value={form.cost_price} onChange={(e) => setForm({ ...form, cost_price: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-amber-200 text-sm" />
               </div>
               <div>
                 <label className="block text-[11px] font-bold text-slate-600 mb-1">Stock Quantity *</label>

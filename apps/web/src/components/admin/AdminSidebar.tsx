@@ -15,6 +15,7 @@ export type AdminTab =
   | "products"
   | "categories"
   | "brands"
+  | "ai_pricing"
   | "pricing"
   | "inventory"
   | "orders"
@@ -55,6 +56,7 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "products", label: "Products", icon: Package },
       { id: "categories", label: "Categories & Subcategories", icon: Layers },
       { id: "brands", label: "Brands", icon: Tag },
+      { id: "ai_pricing", label: "AI Pricing & Profit", icon: IndianRupee },
       { id: "pricing", label: "Product Pricing", icon: IndianRupee },
       { id: "inventory", label: "Inventory", icon: Boxes },
     ],

@@ -16,6 +16,7 @@ from app.core.seed import seed_initial_data
 import app.models  # noqa: F401
 from app.api.v1 import (
     admin_ai,
+    ai_pricing,
     auth,
     b2b_delivery,
     cart_checkout,
@@ -242,6 +243,7 @@ app.include_router(printing.router, prefix=prefix)
 app.include_router(customization.router, prefix=prefix)
 app.include_router(b2b_delivery.router, prefix=prefix)
 app.include_router(admin_ai.router, prefix=prefix)
+app.include_router(ai_pricing.router, prefix=prefix)
 app.include_router(enterprise_admin.router, prefix=prefix)
 
 def _serve_public_media(storage_path: str) -> Response:

@@ -26,6 +26,7 @@ import {
 } from "@/components/admin/BrandAndCategoryManagers";
 import { StoreSettingsManager } from "@/components/admin/StoreSettingsManager";
 import { AdminAiAssistantWidget } from "@/components/admin/AdminAiAssistantWidget";
+import { AiPricingProfitManager } from "@/components/admin/AiPricingProfitManager";
 
 export default function AdminPortalPage() {
   const router = useRouter();
@@ -455,6 +456,7 @@ export default function AdminPortalPage() {
       )}
 
       {tab === "invoices" && <InvoicesPanel />}
+      {tab === "ai_pricing" && <AiPricingProfitManager />}
       {tab === "pricing" && <PricingManagerPanel />}
       {tab === "coupons" && <CouponsPanel />}
       {tab === "brands" && <BrandManagerPanel />}

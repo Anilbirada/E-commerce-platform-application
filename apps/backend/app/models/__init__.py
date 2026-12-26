@@ -86,3 +86,9 @@ from app.models.b2b_support import (
     SupportTicket,
 )
 from app.models.media import StoredMedia
+from app.models.pricing import (
+    PricingConfiguration,
+    PricingRecommendation,
+    ProductCostHistory,
+    CompetitorPriceReference,
+)
