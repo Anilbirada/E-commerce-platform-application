@@ -1,6 +1,9 @@
+import csv
 from decimal import Decimal
-from typing import List, Optional
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+import io
+from typing import Any, Dict, List, Optional
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi.responses import Response
 from pydantic import BaseModel
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -160,25 +163,220 @@ def list_movements(
     db: Session = Depends(get_db),
     _: User = Depends(require_permissions("inventory:manage")),
 ):
-    stmt = select(StockMovement).order_by(StockMovement.id.desc()).limit(limit)
+    stmt = (
+        select(StockMovement, Inventory, Product, ProductVariant)
+        .join(Inventory, Inventory.id == StockMovement.inventory_id)
+        .join(Product, Product.id == Inventory.product_id)
+        .join(ProductVariant, ProductVariant.id == Inventory.variant_id)
+        .order_by(StockMovement.id.desc())
+        .limit(limit)
+    )
     if inventory_id:
         stmt = stmt.where(StockMovement.inventory_id == inventory_id)
-    rows = db.execute(stmt).scalars().all()
+    rows = db.execute(stmt).all()
     return {
         "movements": [
             {
                 "id": m.id,
                 "inventory_id": m.inventory_id,
-                "movement_type": m.movement_type,
+                "product_id": prod.id,
+                "sku": var.sku,
+                "product_name": prod.name,
+                "variant_title": var.title,
+                "previous_stock": m.balance_after - m.quantity_delta,
                 "quantity_delta": m.quantity_delta,
+                "quantity_added": m.quantity_delta if m.quantity_delta > 0 else 0,
+                "quantity_removed": abs(m.quantity_delta) if m.quantity_delta < 0 else 0,
+                "updated_stock": m.balance_after,
                 "balance_after": m.balance_after,
+                "movement_type": m.movement_type,
                 "reference_type": m.reference_type,
                 "reference_id": m.reference_id,
+                "reason": m.note,
                 "note": m.note,
+                "admin_id": m.actor_user_id,
                 "created_at": m.created_at,
             }
-            for m in rows
+            for m, inv, prod, var in rows
         ]
+    }
+
+
+@router.get("/inventory/export-csv")
+def export_inventory_csv(
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("inventory:manage")),
+):
+    rows = db.execute(
+        select(Inventory, Product, ProductVariant, StockLocation)
+        .join(Product, Product.id == Inventory.product_id)
+        .join(ProductVariant, ProductVariant.id == Inventory.variant_id)
+        .join(StockLocation, StockLocation.id == Inventory.location_id)
+        .order_by(Product.sku.asc())
+    ).all()
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow([
+        "inventory_id",
+        "sku",
+        "product_name",
+        "variant_title",
+        "location",
+        "current_on_hand",
+        "reserved",
+        "available",
+        "reorder_level",
+        "new_on_hand",
+        "quantity_delta",
+        "reason",
+    ])
+    for inv, prod, var, loc in rows:
+        w.writerow([
+            inv.id,
+            var.sku,
+            prod.name,
+            var.title,
+            loc.name,
+            inv.quantity_on_hand,
+            inv.quantity_reserved,
+            inv.quantity_available,
+            inv.reorder_level,
+            inv.quantity_on_hand,
+            "",
+            "",
+        ])
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="adhya_inventory_report.csv"'},
+    )
+
+
+@router.post("/inventory/import-csv")
+async def import_inventory_csv(
+    request: Request,
+    file: UploadFile = File(...),
+    confirm: bool = Query(False),
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("inventory:manage")),
+):
+    raw = await file.read()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("latin-1")
+
+    reader = csv.DictReader(io.StringIO(text))
+    if not reader.fieldnames or not any(f.strip().lower() in ("sku", "inventory_id") for f in reader.fieldnames):
+        raise HTTPException(status_code=400, detail="CSV must include 'sku' or 'inventory_id' and 'new_on_hand' or 'quantity_delta'.")
+
+    changes: List[Dict[str, Any]] = []
+    errors: List[Dict[str, Any]] = []
+    skipped = 0
+
+    for row_idx, raw_row in enumerate(reader, start=2):
+        row = {(k or "").strip().lower(): (v or "").strip() for k, v in raw_row.items()}
+        inv_id_str = row.get("inventory_id", "")
+        sku = row.get("sku", "")
+        new_qty_str = row.get("new_on_hand", "")
+        delta_str = row.get("quantity_delta", "")
+        reorder_str = row.get("reorder_level", "")
+        reason = row.get("reason", "") or "Admin CSV Stock Import"
+
+        if not new_qty_str and not delta_str and not reorder_str:
+            skipped += 1
+            continue
+
+        inv = None
+        if inv_id_str.isdigit():
+            inv = db.execute(select(Inventory).where(Inventory.id == int(inv_id_str)).with_for_update()).scalar_one_or_none()
+        if not inv and sku:
+            inv = db.execute(
+                select(Inventory)
+                .join(ProductVariant, ProductVariant.id == Inventory.variant_id)
+                .where(ProductVariant.sku == sku)
+                .with_for_update()
+            ).scalar_one_or_none()
+        if not inv:
+            errors.append({"row": row_idx, "sku": sku or inv_id_str, "error": "Inventory record not found"})
+            continue
+
+        try:
+            old_qty = inv.quantity_on_hand
+            if delta_str:
+                delta = int(delta_str)
+                new_qty = old_qty + delta
+            elif new_qty_str:
+                new_qty = int(new_qty_str)
+                delta = new_qty - old_qty
+            else:
+                new_qty = old_qty
+                delta = 0
+            new_reorder = int(reorder_str) if reorder_str else None
+        except ValueError:
+            errors.append({"row": row_idx, "sku": sku or str(inv.id), "error": "Invalid integer quantity"})
+            continue
+
+        if new_qty < 0 or new_qty < inv.quantity_reserved:
+            errors.append({
+                "row": row_idx,
+                "sku": sku or str(inv.id),
+                "error": f"Resulting stock ({new_qty}) cannot be negative or below reserved ({inv.quantity_reserved})",
+            })
+            continue
+        if new_reorder is not None and new_reorder < 0:
+            errors.append({"row": row_idx, "sku": sku or str(inv.id), "error": "Reorder level cannot be negative"})
+            continue
+
+        if delta == 0 and (new_reorder is None or new_reorder == inv.reorder_level):
+            skipped += 1
+            continue
+
+        changes.append({
+            "row": row_idx,
+            "inventory_id": inv.id,
+            "sku": sku or str(inv.id),
+            "previous_stock": old_qty,
+            "quantity_delta": delta,
+            "updated_stock": new_qty,
+            "reason": reason,
+        })
+
+        if confirm:
+            inv.quantity_on_hand = new_qty
+            if new_reorder is not None:
+                inv.reorder_level = new_reorder
+            if delta != 0:
+                db.add(StockMovement(
+                    inventory_id=inv.id,
+                    movement_type="purchase_in" if delta > 0 else "adjustment",
+                    quantity_delta=delta,
+                    balance_after=new_qty,
+                    reference_type="csv_stock_import",
+                    note=reason,
+                    actor_user_id=admin.id,
+                ))
+
+    if confirm and changes:
+        record_audit_log(
+            db,
+            admin.id,
+            "inventory.csv_import",
+            "inventory",
+            "csv_bulk",
+            {"updated_count": len(changes), "error_count": len(errors)},
+            request,
+        )
+        db.commit()
+        cache_invalidate_prefix("products:public:")
+
+    return {
+        "confirmed": confirm,
+        "affected_count": len(changes),
+        "skipped_count": skipped,
+        "error_count": len(errors),
+        "errors": errors[:50],
+        "changes": changes[:100],
     }
 
 

@@ -483,7 +483,11 @@ class ProductUpdate(BaseModel):
     wholesale_price: Optional[Decimal] = None
     wholesale_min_qty: Optional[int] = None
     gst_rate: Optional[Decimal] = None
+    sku: Optional[str] = None
+    barcode: Optional[str] = None
     model_number: Optional[str] = None
+    colour: Optional[str] = None
+    size: Optional[str] = None
     warranty_info: Optional[str] = None
     specifications: Optional[Dict[str, Any]] = None
     status: Optional[str] = None
@@ -492,6 +496,9 @@ class ProductUpdate(BaseModel):
     is_trending: Optional[bool] = None
     is_deal_of_day: Optional[bool] = None
     price_change_reason: Optional[str] = None
+    stock_quantity: Optional[int] = None
+    low_stock_threshold: Optional[int] = None
+    stock_change_reason: Optional[str] = None
 
 
 def _can_view_wholesale(user: Optional[User]) -> bool:
@@ -884,6 +891,23 @@ def update_product(
         raise HTTPException(status_code=404, detail="Product not found.")
     updates = payload.model_dump(exclude_unset=True)
     reason = updates.pop("price_change_reason", None)
+    stock_qty = updates.pop("stock_quantity", None)
+    low_stock_thr = updates.pop("low_stock_threshold", None)
+    stock_reason = updates.pop("stock_change_reason", None)
+    colour_val = updates.pop("colour", None)
+    size_val = updates.pop("size", None)
+
+    if "sku" in updates and updates["sku"] is not None:
+        new_sku = updates["sku"].strip()
+        if not new_sku:
+            raise HTTPException(status_code=400, detail="SKU cannot be empty.")
+        dup_sku = db.execute(select(Product).where(Product.sku == new_sku, Product.id != product_id)).scalar_one_or_none()
+        if dup_sku:
+            raise HTTPException(status_code=409, detail=f"SKU '{new_sku}' is already in use by another product.")
+        old_sku = product.sku
+        updates["sku"] = new_sku
+        if len(product.variants) == 1 and product.variants[0].sku == old_sku:
+            product.variants[0].sku = new_sku
 
     new_mrp = updates.get("mrp", product.mrp)
     new_selling = updates.get("selling_price", product.selling_price)
@@ -907,6 +931,84 @@ def update_product(
             updates[text_key] = sanitize_plain_text(updates[text_key])
     for k, v in updates.items():
         setattr(product, k, v)
+
+    # Update variant colour/size/model_name if supplied
+    if product.variants and (colour_val is not None or size_val is not None or "model_number" in updates):
+        pv = product.variants[0]
+        if colour_val is not None:
+            pv.colour = colour_val or None
+        if size_val is not None:
+            pv.size = size_val or None
+        if "model_number" in updates:
+            pv.model_name = updates["model_number"]
+        specs = dict(product.specifications or {})
+        if colour_val is not None:
+            specs["colour"] = colour_val
+        if size_val is not None:
+            specs["size"] = size_val
+        if "model_number" in updates:
+            specs["model_number"] = updates["model_number"]
+        product.specifications = specs
+
+    # Atomic stock & low-stock threshold update directly from Product Edit form
+    if stock_qty is not None or low_stock_thr is not None:
+        if stock_qty is not None and stock_qty < 0:
+            raise HTTPException(status_code=400, detail="Stock quantity cannot be negative.")
+        if low_stock_thr is not None and low_stock_thr < 0:
+            raise HTTPException(status_code=400, detail="Low-stock threshold cannot be negative.")
+        if not product.variants:
+            pv = ProductVariant(
+                product_id=product.id,
+                sku=product.sku,
+                title="Standard",
+                mrp=product.mrp,
+                selling_price=product.selling_price,
+                wholesale_price=product.wholesale_price,
+            )
+            db.add(pv)
+            db.flush()
+            product.variants.append(pv)
+        pv = product.variants[0]
+        inv = db.execute(
+            select(Inventory).where(Inventory.variant_id == pv.id).with_for_update()
+        ).scalar_one_or_none()
+        if not inv:
+            primary_loc = db.execute(select(StockLocation).where(StockLocation.is_primary == True)).scalar_one_or_none()
+            if not primary_loc:
+                primary_loc = StockLocation(name="Main Store", code="MAIN-STORE", is_primary=True)
+                db.add(primary_loc)
+                db.flush()
+            inv = Inventory(
+                location_id=primary_loc.id,
+                product_id=product.id,
+                variant_id=pv.id,
+                quantity_on_hand=0,
+                quantity_reserved=0,
+                reorder_level=5,
+            )
+            db.add(inv)
+            db.flush()
+        if stock_qty is not None:
+            if stock_qty < inv.quantity_reserved:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Stock ({stock_qty}) cannot be less than reserved stock ({inv.quantity_reserved}).",
+                )
+            delta = stock_qty - inv.quantity_on_hand
+            inv.quantity_on_hand = stock_qty
+            if delta != 0:
+                db.add(StockMovement(
+                    inventory_id=inv.id,
+                    movement_type="purchase_in" if delta > 0 else "adjustment",
+                    quantity_delta=delta,
+                    balance_after=stock_qty,
+                    reference_type="product_edit",
+                    reference_id=str(product.id),
+                    note=stock_reason or "Product Edit Stock Update",
+                    actor_user_id=admin.id,
+                ))
+        if low_stock_thr is not None:
+            inv.reorder_level = low_stock_thr
 
     # Keep variant prices synchronized with product-level price updates so PDP, Cart, Checkout & Invoices stay live
     if any(k in updates for k in ("selling_price", "mrp", "wholesale_price")):

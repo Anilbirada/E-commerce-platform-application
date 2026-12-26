@@ -19,7 +19,7 @@ export default function ContactPage() {
   const address =
     settings?.physical_address ||
     "#108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105";
-  const mapsUrl = settings?.google_maps_url || "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7";
+  const mapsUrl = settings?.google_maps_url || "https://maps.app.goo.gl/fFhwmMPq6gbVZwfW6";
   const phone = settings?.contact_number || "7676997703, 6361076303";
   const email = settings?.business_email || "Adhyafancygeneralstore@gmail.com";
   const hours = settings?.opening_hours;
@@ -46,7 +46,7 @@ export default function ContactPage() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 mt-2 px-3 py-1.5 rounded-xl bg-blue-50 text-brand-primary text-xs font-bold hover:bg-blue-100 transition-colors"
               >
-                <MapPin className="w-3.5 h-3.5" /> Open Shop Location in Google Maps
+                <MapPin className="w-3.5 h-3.5" /> Get Directions (Google Maps)
               </a>
             </div>
           </div>
@@ -81,9 +81,11 @@ export default function ContactPage() {
             <div>
               <h2 className="font-bold text-brand-navy">Store Hours</h2>
               <p className="text-sm text-brand-muted mt-1">
-                {hours?.open && hours?.close
-                  ? `${hours.open} – ${hours.close}${hours.status && !String(hours.status).includes("TO BE") ? ` (${hours.status})` : ""}`
-                  : "Open Daily (Check with store for holiday timings)"}
+                {hours?.summary
+                  ? hours.summary
+                  : hours?.open && hours?.close
+                    ? `${hours.open} – ${hours.close}${hours.status && !String(hours.status).includes("TO BE") ? ` (${hours.status})` : ""}`
+                    : "Open Daily (Check with store for holiday timings)"}
               </p>
             </div>
           </div>

@@ -17,8 +17,10 @@ import {
   Heart,
   ZoomIn,
   X,
+  MessageCircle,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { buildWhatsAppHref } from "@/components/FloatingWhatsAppButton";
 import { useAuthStore } from "@/store/authStore";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ProductVisual } from "@/components/ui/ProductVisual";
@@ -106,6 +108,12 @@ export default function ProductDetailPage() {
       );
     },
     onError: (err: any) => showToast(err.message || "Could not update wishlist", "error"),
+  });
+
+  const { data: pubSettings } = useQuery({
+    queryKey: ["public-settings"],
+    queryFn: () => apiFetch("/settings"),
+    staleTime: 60_000,
   });
 
   const [pinError, setPinError] = useState("");
@@ -439,6 +447,23 @@ export default function ProductDetailPage() {
                 <Heart className={`w-4 h-4 text-pink-600 ${isWishlisted ? "fill-current" : ""}`} />
                 {isWishlisted ? "Saved in Wishlist (Remove)" : "Save to Wishlist"}
               </Button>
+              {product.publication_status !== "draft" && (() => {
+                const productUrl = typeof window !== "undefined" ? window.location.href : `https://adhya-fancy-and-general-store.vercel.app/products/${product.slug}`;
+                const priceLabel = Number(price) > 0 ? `₹${Number(price).toLocaleString("en-IN")}` : "Price on Request";
+                const msg = `Hello ADHYA FANCY GENERAL STORE! I would like to enquire about:\nProduct: ${product.name}\nSKU: ${activeVariant?.sku || product.sku}\nPrice: ${priceLabel}\nLink: ${productUrl}`;
+                const wa = buildWhatsAppHref(pubSettings, msg);
+                if (!wa.enabled || !wa.href) return null;
+                return (
+                  <a
+                    href={wa.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-extrabold shadow-sm transition-colors"
+                  >
+                    <MessageCircle className="w-4 h-4" /> Enquire on WhatsApp
+                  </a>
+                );
+              })()}
             </div>
 
             {product.warranty_info && (

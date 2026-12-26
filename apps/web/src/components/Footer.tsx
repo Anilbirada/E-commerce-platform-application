@@ -29,7 +29,7 @@ export function Footer() {
   const phone = cleanField(settings?.contact_number, "7676997703, 6361076303");
   const whatsapp = cleanField(settings?.whatsapp_number, "7676997703");
   const email = cleanField(settings?.business_email, "Adhyafancygeneralstore@gmail.com");
-  const mapsUrl = settings?.google_maps_url || "https://maps.app.goo.gl/nonzWPNJ9Aa7GV9m7";
+  const mapsUrl = settings?.google_maps_url || "https://maps.app.goo.gl/fFhwmMPq6gbVZwfW6";
 
   return (
     <footer className="bg-brand-navy text-slate-300 pt-12 pb-24 md:pb-12 mt-16">
@@ -47,7 +47,7 @@ export function Footer() {
             rel="noopener noreferrer"
             className="inline-block text-xs text-amber-300 hover:underline mt-1.5 font-semibold"
           >
-            View Store on Google Maps →
+            View Store on Google Maps (Get Directions) →
           </a>
           {settings?.gstin && (
             <p className="text-xs text-slate-400 mt-1">GSTIN: {settings.gstin}</p>

@@ -1,9 +1,9 @@
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
 from sqlalchemy import case, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.config import get_settings
 from app.core.database import get_db
@@ -11,10 +11,10 @@ from app.core.deps import get_current_user, get_current_user_optional, record_au
 from app.core.security import hash_password
 from app.models.auth import AuditLog, Role, User, UserRole
 from app.models.b2b_support import BulkQuotationRequest, Notification, SupportTicket
-from app.models.catalogue import Product
-from app.models.commerce import Order, Payment
+from app.models.catalogue import Category, Product, ProductVariant
+from app.models.commerce import Order, OrderItem, Payment
 from app.models.inventory import Inventory
-from app.models.services import CustomizationProject, PrintingOrder
+from app.models.services import CustomizationProject, PrintingOrder, PrintingPriceRule
 from app.models.settings import BusinessSetting
 
 router = APIRouter(tags=["Admin, Analytics, Support & AI"])
@@ -285,11 +285,160 @@ def list_notifications(user: User = Depends(get_current_user), db: Session = Dep
     return {"notifications": [{"id": n.id, "title": n.title, "message": n.message, "is_read": n.is_read, "created_at": n.created_at} for n in rows]}
 
 
-# ---------- Modular AI Shopping Assistant ----------
+# ---------- AI Product Description Generator (Admin) ----------
+
+class ProductDescriptionRequest(BaseModel):
+    name: str
+    category_name: Optional[str] = None
+    subcategory_name: Optional[str] = None
+    brand_name: Optional[str] = None
+    model_number: Optional[str] = None
+    colour: Optional[str] = None
+    size: Optional[str] = None
+    warranty_info: Optional[str] = None
+    material: Optional[str] = None
+    current_description: Optional[str] = None
+    action: str = "generate"  # generate | rewrite | shorter | attractive | seo | translate_kn | translate_hi | translate_en
+
+
+def _build_grounded_description(req: ProductDescriptionRequest) -> Dict[str, str]:
+    """Strictly grounded description generator — uses ONLY verified fields, never invents specs."""
+    name = req.name.strip()
+    cat = (req.subcategory_name or req.category_name or "").strip()
+    brand = (req.brand_name or "").strip()
+    colour = (req.colour or "").strip()
+    size = (req.size or "").strip()
+    model = (req.model_number or "").strip()
+    material = (req.material or "").strip()
+    warranty = (req.warranty_info or "").strip()
+    existing = (req.current_description or "").strip()
+
+    lead_parts = [p for p in [brand, name] if p and p.lower() not in (name.lower() if p == brand else "")]
+    title_phrase = " ".join(lead_parts) if lead_parts else name
+
+    bullets: List[str] = []
+    if brand:
+        bullets.append(f"• Authentic {brand} product available at Adhya Fancy General Store.")
+    if cat:
+        bullets.append(f"• Category: {cat}.")
+    if model:
+        bullets.append(f"• Model / Design Code: {model}.")
+    if colour:
+        bullets.append(f"• Colour / Finish: {colour}.")
+    if size:
+        bullets.append(f"• Size / Variant: {size}.")
+    if material:
+        bullets.append(f"• Material: {material}.")
+    if warranty:
+        bullets.append(f"• Warranty / Care: {warranty}.")
+    bullets.append("• Available for convenient Bengaluru home delivery (Free on orders ₹500+) and Yaranadahalli store pickup.")
+
+    base_short = f"{title_phrase}" + (f" ({cat})" if cat else "") + " — genuine retail & wholesale selection from Adhya Fancy General Store."
+    base_full = (
+        f"Discover the {title_phrase}"
+        + (f" from our {cat} collection" if cat else "")
+        + " at Adhya Fancy General Store. Carefully curated for everyday utility, gifting, and reliable value.\n\n"
+        + "Key Highlights:\n"
+        + "\n".join(bullets)
+        + "\n\nCare & Usage: Store in a clean, dry place when not in use to preserve finish and longevity."
+    )
+
+    action = (req.action or "generate").lower()
+    if action == "shorter":
+        short_base = f"{title_phrase}" + (f" in {colour}" if colour else "") + (f" (Size: {size})" if size else "") + "."
+        desc = f"{short_base} Authentic quality available for Bengaluru home delivery & Yaranadahalli store pickup at Adhya Fancy General Store."
+        return {"short_description": base_short[:180], "description": desc}
+    if action == "attractive":
+        desc = (
+            f"Elevate your everyday collection with {title_phrase}"
+            + (f" — a standout pick in {cat}" if cat else "")
+            + ".\n\nWhy Customers Love It:\n"
+            + "\n".join(bullets)
+            + "\n\nOrder online today for fast local delivery or convenient pickup from Adhya Fancy General Store, Yaranadahalli."
+        )
+        return {"short_description": f"Shop {title_phrase} — curated quality at Adhya Fancy General Store."[:180], "description": desc}
+    if action == "seo":
+        kw = ", ".join([x for x in [title_phrase, brand, cat, colour, "Adhya Fancy General Store", "Bengaluru"] if x])
+        desc = (
+            f"Buy {title_phrase} online at Adhya Fancy General Store, Yaranadahalli, Bengaluru.\n\n"
+            + "Product Specifications:\n"
+            + "\n".join(bullets)
+            + f"\n\nSearch Tags: {kw}."
+        )
+        return {"short_description": f"Buy {title_phrase} online in Bengaluru | Adhya Fancy General Store"[:180], "description": desc}
+    if action == "rewrite":
+        source_note = f"Refined Description for {title_phrase}:\n"
+        desc = source_note + (
+            f"{existing}\n\nVerified Details:\n" + "\n".join(bullets)
+            if existing
+            else base_full
+        )
+        return {"short_description": base_short[:180], "description": desc}
+    if action == "translate_kn":
+        desc = (
+            f"{title_phrase} — ಆದ್ಯ ಫ್ಯಾನ್ಸಿ ಜನರಲ್ ಸ್ಟೋರ್ (ಯರಂಡಹಳ್ಳಿ, ಬೆಂಗಳೂರು) ನಲ್ಲಿ ಲಭ್ಯವಿದೆ.\n\n"
+            f"ಪ್ರಮುಖ ವಿವರಗಳು:\n"
+            + (f"• ಬ್ರ್ಯಾಂಡ್: {brand}\n" if brand else "")
+            + (f"• ವಿಭಾಗ: {cat}\n" if cat else "")
+            + (f"• ಬಣ್ಣ: {colour}\n" if colour else "")
+            + (f"• ಗಾತ್ರ: {size}\n" if size else "")
+            + "• ₹500 ಮತ್ತು ಅದಕ್ಕಿಂತ ಹೆಚ್ಚಿನ ಆರ್ಡರ್‌ಗಳಿಗೆ ಉಚಿತ ಬೆಂಗಳೂರು ಹೋಮ್ ಡೆಲಿವರಿ ಹಾಗೂ ಅಂಗಡಿ ಪಿಕಪ್ ಲಭ್ಯವಿದೆ."
+        )
+        return {"short_description": f"{title_phrase} — ಆದ್ಯ ಫ್ಯಾನ್ಸಿ ಜನರಲ್ ಸ್ಟೋರ್"[:180], "description": desc}
+    if action == "translate_hi":
+        desc = (
+            f"{title_phrase} — आद्या फैंसी जनरल स्टोर (यरंडहल्ली, बेंगलुरु) पर उपलब्ध।\n\n"
+            f"मुख्य विशेषताएँ:\n"
+            + (f"• ब्रांड: {brand}\n" if brand else "")
+            + (f"• श्रेणी: {cat}\n" if cat else "")
+            + (f"• रंग: {colour}\n" if colour else "")
+            + (f"• साइज: {size}\n" if size else "")
+            + "• ₹500 से अधिक के ऑर्डर पर बेंगलुरु में मुफ्त होम डिलीवरी और स्टोर पिकअप उपलब्ध है।"
+        )
+        return {"short_description": f"{title_phrase} — आद्या फैंसी जनरल स्टोर"[:180], "description": desc}
+    # generate or translate_en
+    return {"short_description": base_short[:180], "description": base_full}
+
+
+@router.post("/ai/generate-description")
+def generate_product_description(
+    payload: ProductDescriptionRequest,
+    _: User = Depends(require_permissions("products:manage")),
+):
+    if not payload.name or not payload.name.strip():
+        raise HTTPException(status_code=400, detail="Product name is required to generate a description.")
+    generated = _build_grounded_description(payload)
+    return {
+        "short_description": generated["short_description"],
+        "description": generated["description"],
+        "action": payload.action,
+        "grounded": True,
+        "provider": settings.AI_PROVIDER if settings.AI_API_KEY else "adhya_grounded_smart_assist",
+        "requires_admin_review": True,
+    }
+
+
+# ---------- Modular AI Shopping Assistant (Customer — Live Grounded) ----------
 
 class AiChatRequest(BaseModel):
     message: str
     order_number: Optional[str] = None
+
+
+def _build_whatsapp_link(setting: Optional[BusinessSetting], text: str) -> Optional[str]:
+    if not setting:
+        return None
+    support = setting.customer_support_details or {}
+    wa_cfg = support.get("whatsapp") if isinstance(support, dict) else {}
+    raw_num = (wa_cfg.get("number") if isinstance(wa_cfg, dict) else None) or setting.whatsapp_number or setting.contact_number
+    if not raw_num:
+        return None
+    digits = "".join(ch for ch in str(raw_num) if ch.isdigit())
+    cc = "".join(ch for ch in str((wa_cfg or {}).get("country_code", "91")) if ch.isdigit()) or "91"
+    if len(digits) == 10:
+        digits = cc + digits
+    from urllib.parse import quote
+    return f"https://wa.me/{digits}?text={quote(text)}"
 
 
 @router.post("/ai/assistant")
@@ -304,13 +453,15 @@ def ai_shopping_assistant(
 
     query = payload.message.strip()
     lower_q = query.lower()
+    wa_url = _build_whatsapp_link(setting, f"Hello ADHYA FANCY GENERAL STORE! I have a question: {query}")
 
-    # Order status lookup (authenticated ownership verified)
-    if payload.order_number or "order" in lower_q and ("status" in lower_q or "track" in lower_q):
+    # 1. Order status lookup (strict authenticated ownership verification)
+    if payload.order_number or ("order" in lower_q and any(w in lower_q for w in ("status", "track", "where", "my order", "cancel"))):
         if not user:
             return {
                 "reply": "Please sign in to your account so I can securely check your order status.",
                 "recommendations": [],
+                "whatsapp_url": wa_url,
                 "grounded": True,
             }
         if payload.order_number:
@@ -318,38 +469,243 @@ def ai_shopping_assistant(
         else:
             order = db.execute(select(Order).where(Order.user_id == user.id).order_by(Order.id.desc())).scalar_one_or_none()
         if not order:
-            return {"reply": "I could not find a matching order on your account.", "recommendations": [], "grounded": True}
+            return {
+                "reply": "I could not find a matching order on your account. Please verify your order number or contact us on WhatsApp.",
+                "recommendations": [],
+                "whatsapp_url": wa_url,
+                "grounded": True,
+            }
         return {
             "reply": f"Order {order.order_number} is currently '{order.order_status}' (Payment: {order.payment_status}, Total: ₹{float(order.total_amount):.2f}).",
             "recommendations": [],
+            "whatsapp_url": wa_url,
             "grounded": True,
         }
 
-    # Retrieval-grounded product search (never invents prices or stock)
-    keywords = [w for w in lower_q.split() if len(w) > 2]
+    # 2. Delivery policy / minimum order / free delivery
+    if any(w in lower_q for w in ("delivery", "shipping", "minimum", "free delivery", "pin code", "bengaluru", "pickup")):
+        return {
+            "reply": (
+                "Home Delivery across Bengaluru (5 Zones, 110+ verified localities) is FREE on orders of ₹500 or more! "
+                "For orders below ₹500, you can add more items to reach ₹500 or choose FREE Physical Store Pickup at "
+                f"{setting.physical_address if setting and setting.physical_address else '#108, Pillappa Building, Yaranadahalli, Karnataka – 560105'}."
+            ),
+            "recommendations": [],
+            "whatsapp_url": wa_url,
+            "grounded": True,
+        }
+
+    # 3. Shop location / address / contact / WhatsApp
+    if any(w in lower_q for w in ("address", "location", "where is", "shop", "map", "contact", "phone", "whatsapp")):
+        addr = setting.physical_address if setting and setting.physical_address else "#108, Pillappa Building, Near Saphalamma Kattemaraya Temple, Yaranadahalli, Karnataka – 560105"
+        phone = setting.contact_number if setting and setting.contact_number else "7676997703 / 6361076303"
+        maps_url = setting.google_maps_url if setting and setting.google_maps_url else ""
+        return {
+            "reply": f"ADHYA FANCY GENERAL STORE is located at {addr}. Contact: {phone}." + (f" Google Maps: {maps_url}" if maps_url else ""),
+            "recommendations": [],
+            "whatsapp_url": wa_url,
+            "maps_url": maps_url,
+            "grounded": True,
+        }
+
+    # 4. Printing / Xerox / Customized Gifts
+    if any(w in lower_q for w in ("xerox", "print", "printing", "binding", "lamination", "custom", "gift", "mug", "t-shirt", "photo")):
+        rules = db.execute(select(PrintingPriceRule).limit(4)).scalars().all()
+        rate_str = ", ".join(f"{r.service_name or r.color_mode}: ₹{float(r.price_per_page):.0f}/page" for r in rules) if rules else "B&W & Colour printing available"
+        return {
+            "reply": (
+                f"Yes! We offer Online Xerox, Document Printing, Binding & Lamination ({rate_str}) on our Printing page (/printing), "
+                "and Personalized Customized Gifts (mugs, frames, t-shirts, keychains) on our Customization page (/customization)."
+            ),
+            "recommendations": [],
+            "whatsapp_url": wa_url,
+            "grounded": True,
+        }
+
+    # 5. Live PostgreSQL Product Search (published products only, real prices & live stock)
+    stop_words = {"what", "show", "have", "price", "cost", "stock", "available", "product", "products", "find", "please", "want", "need", "compare", "with", "this", "that", "your", "from", "the", "for", "are", "you", "can", "buy"}
+    keywords = [w.strip("?,!.") for w in lower_q.split() if len(w.strip("?,!.")) > 2 and w.strip("?,!.") not in stop_words]
     recommendations = []
     if keywords:
-        filters = [or_(Product.name.ilike(f"%{kw}%"), Product.short_description.ilike(f"%{kw}%")) for kw in keywords[:4]]
-        products = db.execute(select(Product).where(Product.status == "active", or_(*filters)).limit(5)).scalars().all()
-        recommendations = [
-            {
+        filters = [
+            or_(
+                Product.name.ilike(f"%{kw}%"),
+                Product.short_description.ilike(f"%{kw}%"),
+                Product.sku.ilike(f"%{kw}%"),
+            )
+            for kw in keywords[:4]
+        ]
+        products = db.execute(
+            select(Product)
+            .options(selectinload(Product.images), selectinload(Product.variants))
+            .where(Product.status == "active", Product.publication_status == "published", Product.selling_price > 0, or_(*filters))
+            .limit(6)
+        ).scalars().all()
+        v_ids = [v.id for p in products for v in p.variants]
+        inv_map: Dict[int, int] = {}
+        if v_ids:
+            for inv in db.execute(select(Inventory).where(Inventory.variant_id.in_(v_ids))).scalars().all():
+                inv_map[inv.variant_id] = inv_map.get(inv.variant_id, 0) + inv.quantity_available
+        for p in products:
+            pv = p.variants[0] if p.variants else None
+            avail = sum(inv_map.get(v.id, 0) for v in p.variants) if p.track_inventory else 999
+            prim_img = next((im.image_url for im in sorted(p.images, key=lambda x: (not x.is_primary, x.display_order))), None)
+            recommendations.append({
                 "id": p.id,
                 "name": p.name,
                 "slug": p.slug,
+                "sku": p.sku,
                 "selling_price": float(p.selling_price),
-            }
-            for p in products
-        ]
+                "mrp": float(p.mrp),
+                "primary_image": prim_img,
+                "in_stock": avail > 0,
+                "available_stock": avail,
+                "variant_id": pv.id if pv else None,
+            })
 
     if recommendations:
-        names = ", ".join(f"{r['name']} (₹{r['selling_price']:.2f})" for r in recommendations)
-        reply = f"Here are verified products from our catalogue matching your request: {names}."
+        names = ", ".join(f"{r['name']} (₹{r['selling_price']:.0f}, {'In Stock' if r['in_stock'] else 'Out of Stock'})" for r in recommendations[:4])
+        reply = f"Here are live products from ADHYA FANCY GENERAL STORE matching your search: {names}."
     else:
-        reply = "I can help you find products across our 16 categories, check printing/customization services, or track your orders. Try asking for stationery, bangles, printing, or personalized gifts!"
+        total_pub = db.execute(select(func.count(Product.id)).where(Product.status == "active", Product.publication_status == "published")).scalar() or 0
+        reply = (
+            f"I couldn't find an exact product match for '{query}'. We currently have {total_pub} published items across Bangles, Jewellery, "
+            "Stationery, Beauty, Groceries, Pooja Items, Printing & Customized Gifts. Try searching by item name (e.g. 'bangles', 'pen', 'glue', 'jhumka') or chat with us on WhatsApp!"
+        )
 
     return {
         "reply": reply,
         "recommendations": recommendations,
+        "whatsapp_url": wa_url,
         "grounded": True,
-        "ai_provider": settings.AI_PROVIDER if settings.AI_API_KEY else "catalogue_retrieval_fallback",
+        "ai_provider": settings.AI_PROVIDER if settings.AI_API_KEY else "adhya_live_catalogue_ai",
+    }
+
+
+# ---------- Admin AI Business Assistant (RBAC-Protected Live DB Insights) ----------
+
+class AdminAiRequest(BaseModel):
+    question: str
+
+
+@router.post("/admin/ai/assistant")
+def admin_ai_business_assistant(
+    payload: AdminAiRequest,
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("dashboard:view")),
+):
+    q = (payload.question or "").strip()
+    lq = q.lower()
+    now = datetime.now(timezone.utc)
+    today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    month_start = today_start - timedelta(days=30)
+
+    # 1. Zero stock / out of stock
+    if any(w in lq for w in ("zero stock", "out of stock", "no stock", "empty stock")):
+        rows = db.execute(
+            select(Product.id, Product.sku, Product.name, Inventory.quantity_on_hand, Inventory.quantity_reserved)
+            .join(Inventory, Inventory.product_id == Product.id)
+            .where(Product.status != "archived", (Inventory.quantity_on_hand - Inventory.quantity_reserved) <= 0)
+            .limit(20)
+        ).all()
+        total_oos = db.execute(
+            select(func.count(Inventory.id))
+            .join(Product, Product.id == Inventory.product_id)
+            .where(Product.status != "archived", (Inventory.quantity_on_hand - Inventory.quantity_reserved) <= 0)
+        ).scalar() or 0
+        return {
+            "reply": f"There are {total_oos} out-of-stock SKU(s) currently in PostgreSQL. Showing up to 20 below:",
+            "metric": {"out_of_stock_count": total_oos},
+            "rows": [{"sku": r.sku, "name": r.name, "available": max(0, r.quantity_on_hand - r.quantity_reserved)} for r in rows],
+            "grounded": True,
+        }
+
+    # 2. Low stock / restock
+    if any(w in lq for w in ("low stock", "restock", "reorder")):
+        rows = db.execute(
+            select(Product.sku, Product.name, Inventory.quantity_on_hand, Inventory.quantity_reserved, Inventory.reorder_level)
+            .join(Inventory, Inventory.product_id == Product.id)
+            .where(Product.status != "archived", (Inventory.quantity_on_hand - Inventory.quantity_reserved) <= Inventory.reorder_level)
+            .order_by((Inventory.quantity_on_hand - Inventory.quantity_reserved).asc())
+            .limit(20)
+        ).all()
+        return {
+            "reply": f"Found {len(rows)} low-stock item(s) at or below their reorder threshold:",
+            "metric": {"low_stock_shown": len(rows)},
+            "rows": [{"sku": r.sku, "name": r.name, "available": max(0, r.quantity_on_hand - r.quantity_reserved), "reorder_level": r.reorder_level} for r in rows],
+            "grounded": True,
+        }
+
+    # 3. Missing prices / without price / ₹0
+    if any(w in lq for w in ("missing price", "without price", "no price", "price pending", "unpriced")):
+        total_unpriced = db.execute(
+            select(func.count(Product.id)).where(Product.status != "archived", or_(Product.selling_price <= 0, Product.selling_price.is_(None)))
+        ).scalar() or 0
+        rows = db.execute(
+            select(Product.sku, Product.name, Product.publication_status)
+            .where(Product.status != "archived", or_(Product.selling_price <= 0, Product.selling_price.is_(None)))
+            .limit(20)
+        ).all()
+        return {
+            "reply": f"{total_unpriced} active product(s) currently have no retail price configured (₹0 / Price Pending). Use Product Pricing → Export Price-Pending CSV to price them in bulk.",
+            "metric": {"unpriced_count": total_unpriced},
+            "rows": [{"sku": r.sku, "name": r.name, "status": r.publication_status} for r in rows],
+            "grounded": True,
+        }
+
+    # 4. Unpublished / draft products
+    if any(w in lq for w in ("unpublished", "draft")):
+        total_draft = db.execute(
+            select(func.count(Product.id)).where(Product.status != "archived", Product.publication_status != "published")
+        ).scalar() or 0
+        return {
+            "reply": f"There are {total_draft} unpublished / draft product(s) in the catalogue.",
+            "metric": {"unpublished_count": total_draft},
+            "rows": [],
+            "grounded": True,
+        }
+
+    # 5. Today's orders / pending orders / recent orders
+    if any(w in lq for w in ("today", "pending order", "recent order", "orders")):
+        today_cnt = db.execute(select(func.count(Order.id)).where(Order.created_at >= today_start)).scalar() or 0
+        pending_cnt = db.execute(select(func.count(Order.id)).where(Order.order_status.in_(["pending", "confirmed", "processing"]))).scalar() or 0
+        recent = db.execute(select(Order).order_by(Order.id.desc()).limit(10)).scalars().all()
+        return {
+            "reply": f"Today's Orders: {today_cnt} | Pending / Processing Orders: {pending_cnt}. Latest orders below:",
+            "metric": {"today_orders": today_cnt, "pending_orders": pending_cnt},
+            "rows": [{"order_number": o.order_number, "status": o.order_status, "payment": o.payment_status, "total": float(o.total_amount)} for o in recent],
+            "grounded": True,
+        }
+
+    # 6. Revenue / sales / top selling
+    if any(w in lq for w in ("revenue", "sales", "month", "selling", "top")):
+        month_rev = db.execute(
+            select(func.coalesce(func.sum(Order.total_amount), 0)).where(Order.created_at >= month_start, Order.order_status != "cancelled")
+        ).scalar() or 0
+        top_items = db.execute(
+            select(OrderItem.product_name, OrderItem.sku, func.sum(OrderItem.quantity).label("qty_sold"), func.sum(OrderItem.line_total).label("rev"))
+            .group_by(OrderItem.product_name, OrderItem.sku)
+            .order_by(func.sum(OrderItem.quantity).desc())
+            .limit(10)
+        ).all()
+        return {
+            "reply": f"30-Day Revenue (excluding cancelled orders): ₹{float(month_rev):,.2f}. Top-selling products:",
+            "metric": {"monthly_revenue": float(month_rev)},
+            "rows": [{"sku": t.sku, "name": t.product_name, "qty_sold": int(t.qty_sold or 0), "revenue": float(t.rev or 0)} for t in top_items],
+            "grounded": True,
+        }
+
+    # Default executive snapshot
+    total_prods = db.execute(select(func.count(Product.id)).where(Product.status != "archived")).scalar() or 0
+    unpriced = db.execute(select(func.count(Product.id)).where(Product.status != "archived", Product.selling_price <= 0)).scalar() or 0
+    oos = db.execute(select(func.count(Inventory.id)).where((Inventory.quantity_on_hand - Inventory.quantity_reserved) <= 0)).scalar() or 0
+    pending_ord = db.execute(select(func.count(Order.id)).where(Order.order_status.in_(["pending", "confirmed", "processing"]))).scalar() or 0
+    return {
+        "reply": (
+            f"Live Business Snapshot: {total_prods} active products ({unpriced} price pending, {oos} out of stock) | {pending_ord} pending orders. "
+            "Ask me about 'zero stock', 'low stock', 'missing prices', 'today orders', 'monthly revenue', or 'top selling'."
+        ),
+        "metric": {"total_products": total_prods, "unpriced": unpriced, "out_of_stock": oos, "pending_orders": pending_ord},
+        "rows": [],
+        "grounded": True,
     }

@@ -198,18 +198,47 @@ export function AdminSidebar({
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setMobileOpen(true)}
-        className="lg:hidden fixed bottom-5 right-5 z-40 p-3.5 rounded-full bg-[#102A56] text-white shadow-xl"
-        aria-label="Open admin menu"
+      {/* Mobile Bottom Navigation Bar (< lg) — 1-tap access to core operations + full Drawer */}
+      <nav
+        aria-label="Mobile Admin Navigation"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 shadow-[0_-4px_16px_rgba(16,42,86,0.08)] grid grid-cols-5 h-15"
       >
-        <Menu className="w-5 h-5" />
-      </button>
+        {[
+          { id: "dashboard" as AdminTab, label: "Home", icon: LayoutDashboard },
+          { id: "products" as AdminTab, label: "Products", icon: Package },
+          { id: "inventory" as AdminTab, label: "Stock", icon: Boxes },
+          { id: "orders" as AdminTab, label: "Orders", icon: ShoppingBag },
+        ].map((item) => {
+          const Icon = item.icon;
+          const active = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => handleSelect(item.id)}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold ${
+                active ? "text-[#2563EB]" : "text-slate-500"
+              }`}
+            >
+              <Icon className="w-4 h-4" />
+              <span>{item.label}</span>
+            </button>
+          );
+        })}
+        <button
+          type="button"
+          onClick={() => setMobileOpen(true)}
+          aria-label="Open all admin modules"
+          className="flex flex-col items-center justify-center gap-0.5 py-1.5 text-[10px] font-bold text-[#102A56]"
+        >
+          <Menu className="w-4 h-4" />
+          <span>Menu</span>
+        </button>
+      </nav>
 
       {mobileOpen && (
         <div className="lg:hidden fixed inset-0 z-50 flex">
-          <div className="w-72 h-full shadow-2xl">{navContent}</div>
+          <div className="w-72 max-w-[85vw] h-full shadow-2xl">{navContent}</div>
           <div className="flex-1 bg-slate-900/50" onClick={() => setMobileOpen(false)} />
         </div>
       )}

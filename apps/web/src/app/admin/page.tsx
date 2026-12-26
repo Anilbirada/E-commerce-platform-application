@@ -24,6 +24,8 @@ import {
   CategorySubcategoryManagerPanel,
   DeliveryPolicyAndZonesPanel,
 } from "@/components/admin/BrandAndCategoryManagers";
+import { StoreSettingsManager } from "@/components/admin/StoreSettingsManager";
+import { AdminAiAssistantWidget } from "@/components/admin/AdminAiAssistantWidget";
 
 export default function AdminPortalPage() {
   const router = useRouter();
@@ -900,43 +902,10 @@ export default function AdminPortalPage() {
         </div>
       )}
 
-      {tab === "settings" && (
-        <Card className="p-6 max-w-2xl space-y-4">
-          <h2 className="font-bold text-lg text-brand-navy">Client Business Onboarding Configuration</h2>
-          <p className="text-xs text-brand-muted">Update store details dynamically without modifying source code.</p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input placeholder="Store Display Name" value={bizForm.store_display_name} onChange={(e) => setBizForm({ ...bizForm, store_display_name: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="Contact Number" value={bizForm.contact_number} onChange={(e) => setBizForm({ ...bizForm, contact_number: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="WhatsApp Number" value={bizForm.whatsapp_number} onChange={(e) => setBizForm({ ...bizForm, whatsapp_number: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="Business Email" value={bizForm.business_email} onChange={(e) => setBizForm({ ...bizForm, business_email: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="GSTIN (Optional)" value={bizForm.gstin} onChange={(e) => setBizForm({ ...bizForm, gstin: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="Google Maps Shop Location URL" value={bizForm.google_maps_url} onChange={(e) => setBizForm({ ...bizForm, google_maps_url: e.target.value })} className="px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-            <input placeholder="Physical Shop Address" value={bizForm.physical_address} onChange={(e) => setBizForm({ ...bizForm, physical_address: e.target.value })} className="sm:col-span-2 px-3 py-2.5 rounded-xl border border-slate-200 text-sm" />
-          </div>
-          <Button onClick={() => updateSettings.mutate()} disabled={updateSettings.isPending}>
-            Save Business Settings
-          </Button>
-          {updateSettings.isSuccess && <p className="text-xs text-brand-success font-medium">Business settings saved!</p>}
-
-          <div className="pt-4 border-t space-y-3">
-            <h3 className="font-bold text-sm text-brand-navy flex items-center gap-2">
-              <QrCode className="w-4 h-4 text-brand-primary" /> Business UPI QR Code Asset
-            </h3>
-            {pubSettings?.upi_qr_image_url && (
-              <img src={pubSettings.upi_qr_image_url} alt="Current Business UPI QR" className="w-36 h-36 object-contain border rounded-xl p-1" />
-            )}
-            <div className="flex flex-wrap items-center gap-2">
-              <input type="file" accept="image/*" onChange={(e) => setQrFile(e.target.files?.[0] || null)} className="text-xs" />
-              <Button size="sm" variant="outline" onClick={handleUpiQrUpload} disabled={!qrFile}>
-                Upload UPI QR Image
-              </Button>
-            </div>
-            {qrMsg && <p className="text-xs text-brand-primary font-medium">{qrMsg}</p>}
-          </div>
-        </Card>
-      )}
+      {tab === "settings" && <StoreSettingsManager pubSettings={pubSettings} />}
         </main>
       </div>
+      <AdminAiAssistantWidget />
     </div>
   );
 }

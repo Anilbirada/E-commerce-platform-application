@@ -570,11 +570,22 @@ export function PricingManagerPanel() {
 
 export function BulkInventoryPanel({ items }: { items: any[] }) {
   const qc = useQueryClient();
+  const { accessToken } = useAuthStore();
   const [search, setSearch] = useState("");
   const [stockFilter, setStockFilter] = useState<"all" | "zero" | "low">("all");
   const [edits, setEdits] = useState<Record<number, { qty?: string; reorder?: string }>>({});
+  const [quickAction, setQuickAction] = useState<{ item: any; mode: "add" | "remove" } | null>(null);
+  const [quickQty, setQuickQty] = useState("10");
+  const [quickReason, setQuickReason] = useState("");
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [csvPreview, setCsvPreview] = useState<any>(null);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
+
+  const { data: moveData } = useQuery({
+    queryKey: ["admin-inv-movements"],
+    queryFn: () => apiFetch("/inventory/movements?limit=40"),
+  });
 
   const filtered = items.filter((i) => {
     if (stockFilter === "zero" && i.quantity_available > 0) return false;
@@ -587,6 +598,31 @@ export function BulkInventoryPanel({ items }: { items: any[] }) {
   });
 
   const pendingEdits = Object.entries(edits).filter(([, v]) => v.qty !== undefined && v.qty !== "");
+
+  const adjustMut = useMutation({
+    mutationFn: ({ inventory_id, delta, reason }: { inventory_id: number; delta: number; reason: string }) =>
+      apiFetch("/inventory/adjust", {
+        method: "POST",
+        body: JSON.stringify({
+          inventory_id,
+          quantity_delta: delta,
+          movement_type: delta > 0 ? "purchase_in" : "adjustment",
+          note: reason || (delta > 0 ? "Stock added by Admin" : "Stock removed by Admin"),
+        }),
+      }),
+    onSuccess: (res: any) => {
+      setErrMsg("");
+      setMsg(`Stock updated! New On-Hand: ${res.quantity_on_hand}, Available: ${res.quantity_available}.`);
+      setQuickAction(null);
+      setQuickQty("10");
+      setQuickReason("");
+      qc.invalidateQueries({ queryKey: ["admin-inv"] });
+      qc.invalidateQueries({ queryKey: ["admin-inv-movements"] });
+      qc.invalidateQueries({ queryKey: ["products"] });
+      qc.invalidateQueries({ queryKey: ["storefront-bff"] });
+    },
+    onError: (e: any) => setErrMsg(e.message || "Stock adjustment failed"),
+  });
 
   const bulkMut = useMutation({
     mutationFn: () =>
@@ -606,56 +642,217 @@ export function BulkInventoryPanel({ items }: { items: any[] }) {
       setMsg(`Updated stock for ${res.updated_count} item(s). Customer availability synced live.`);
       setEdits({});
       qc.invalidateQueries({ queryKey: ["admin-inv"] });
+      qc.invalidateQueries({ queryKey: ["admin-inv-movements"] });
       qc.invalidateQueries({ queryKey: ["products"] });
       qc.invalidateQueries({ queryKey: ["storefront-bff"] });
     },
     onError: (e: any) => setErrMsg(e.message || "Bulk stock update failed"),
   });
 
+  const csvMut = useMutation({
+    mutationFn: async (confirm: boolean) => {
+      if (!csvFile) throw new Error("Choose an inventory CSV file first.");
+      const fd = new FormData();
+      fd.append("file", csvFile);
+      const res = await fetch(`${API_BASE}/inventory/import-csv?confirm=${confirm ? "true" : "false"}`, {
+        method: "POST",
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+        body: fd,
+      });
+      const body = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(body.detail || "Inventory CSV import failed");
+      return body;
+    },
+    onSuccess: (res: any) => {
+      setErrMsg("");
+      if (res.confirmed) {
+        setMsg(`CSV Stock Applied: ${res.affected_count} item(s) updated live (${res.error_count} error(s)).`);
+        setCsvPreview(null);
+        setCsvFile(null);
+        qc.invalidateQueries({ queryKey: ["admin-inv"] });
+        qc.invalidateQueries({ queryKey: ["admin-inv-movements"] });
+        qc.invalidateQueries({ queryKey: ["products"] });
+      } else {
+        setCsvPreview(res);
+      }
+    },
+    onError: (e: any) => setErrMsg(e.message || "CSV import failed"),
+  });
+
+  const downloadStockCsv = async () => {
+    try {
+      const res = await fetch(`${API_BASE}/inventory/export-csv`, {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : {},
+      });
+      if (!res.ok) throw new Error("Failed to export inventory CSV");
+      const blob = await res.blob();
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "adhya_inventory_report.csv";
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch (e: any) {
+      setErrMsg(e.message || "Export failed");
+    }
+  };
+
   const zeroCount = items.filter((i) => i.quantity_available <= 0).length;
 
   return (
-    <Card className="p-5 space-y-4">
+    <Card className="p-4 sm:p-5 space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-bold text-brand-navy flex items-center gap-2">
-            <Package className="w-5 h-5 text-[#2563EB]" /> Inventory &amp; Bulk Stock Management ({items.length} SKUs)
+          <h2 className="font-bold text-brand-navy flex items-center gap-2 text-base sm:text-lg">
+            <Package className="w-5 h-5 text-[#2563EB]" /> Inventory &amp; Stock Management ({items.length} SKUs)
           </h2>
           <p className="text-xs text-slate-500">
-            {zeroCount} out-of-stock / unconfigured SKUs • Atomic stock locking active (oversell protected).
+            {zeroCount} out-of-stock SKUs • Atomic row locking active (oversell protected).
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex gap-1">
-            {(["all", "zero", "low"] as const).map((f) => (
-              <button
-                key={f}
-                onClick={() => setStockFilter(f)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
-                  stockFilter === f ? "bg-[#102A56] text-white border-[#102A56]" : "bg-white text-slate-600 border-slate-200"
-                }`}
-              >
-                {f === "all" ? "All" : f === "zero" ? `Out of Stock (${zeroCount})` : "Low Stock"}
-              </button>
-            ))}
-          </div>
-          <input
-            type="text"
-            placeholder="Search SKU or product..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs w-52"
-          />
+          <Button size="sm" variant="outline" onClick={downloadStockCsv}>
+            <Download className="w-3.5 h-3.5" /> Export Stock CSV
+          </Button>
           <Button size="sm" disabled={pendingEdits.length === 0 || bulkMut.isPending} onClick={() => bulkMut.mutate()}>
-            <Check className="w-3.5 h-3.5" /> Save Stock ({pendingEdits.length})
+            <Check className="w-3.5 h-3.5" /> Save Bulk ({pendingEdits.length})
           </Button>
         </div>
+      </div>
+
+      {/* Quick Add / Remove Stock Modal Bar */}
+      {quickAction && (
+        <div className={`p-4 rounded-2xl border space-y-3 ${quickAction.mode === "add" ? "bg-emerald-50 border-emerald-200" : "bg-rose-50 border-rose-200"}`}>
+          <div className="flex items-center justify-between gap-2">
+            <div className="text-xs sm:text-sm font-extrabold text-[#102A56]">
+              {quickAction.mode === "add" ? "+ Add Stock" : "- Remove Stock"} — {quickAction.item.product_name} ({quickAction.item.sku})
+            </div>
+            <button type="button" onClick={() => setQuickAction(null)} className="text-xs font-bold text-slate-500 hover:text-slate-800">Cancel</button>
+          </div>
+          <div className="text-xs text-slate-600">
+            Current On-Hand: <strong>{quickAction.item.quantity_on_hand}</strong> • Available: <strong>{quickAction.item.quantity_available}</strong>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input
+              type="number"
+              min="1"
+              placeholder="Quantity"
+              value={quickQty}
+              onChange={(e) => setQuickQty(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm font-bold"
+            />
+            <input
+              type="text"
+              placeholder={quickAction.mode === "add" ? "Reason (e.g. Supplier delivery)" : "Reason (e.g. Damaged products)"}
+              value={quickReason}
+              onChange={(e) => setQuickReason(e.target.value)}
+              className="px-3 py-2 rounded-xl border border-slate-300 bg-white text-sm"
+            />
+            <Button
+              size="sm"
+              disabled={!quickQty || Number(quickQty) <= 0 || adjustMut.isPending}
+              onClick={() =>
+                adjustMut.mutate({
+                  inventory_id: quickAction.item.inventory_id,
+                  delta: quickAction.mode === "add" ? Math.abs(Number(quickQty)) : -Math.abs(Number(quickQty)),
+                  reason: quickReason,
+                })
+              }
+            >
+              Confirm {quickAction.mode === "add" ? `+${quickQty}` : `-${quickQty}`}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {/* CSV Bulk Stock Import */}
+      <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="text-xs">
+          <div className="font-extrabold text-[#102A56] flex items-center gap-1.5">
+            <Upload className="w-4 h-4 text-[#2563EB]" /> Bulk Stock CSV Import (Preview → Confirm)
+          </div>
+          <p className="text-[11px] text-slate-500">Fill <code>new_on_hand</code> or <code>quantity_delta</code> and <code>reason</code> in exported CSV.</p>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <input type="file" accept=".csv,text/csv" onChange={(e) => { setCsvFile(e.target.files?.[0] || null); setCsvPreview(null); }} className="text-xs max-w-[200px]" />
+          <Button size="sm" variant="outline" disabled={!csvFile || csvMut.isPending} onClick={() => csvMut.mutate(false)}>Preview CSV</Button>
+          {csvPreview && csvPreview.affected_count > 0 && (
+            <Button size="sm" disabled={csvMut.isPending} onClick={() => csvMut.mutate(true)}>Confirm ({csvPreview.affected_count})</Button>
+          )}
+        </div>
+      </div>
+
+      {csvPreview && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+          <div className="font-bold text-amber-900">CSV Preview: {csvPreview.affected_count} update(s), {csvPreview.skipped_count} skipped, {csvPreview.error_count} error(s).</div>
+          {(csvPreview.errors || []).slice(0, 5).map((e: any, idx: number) => (
+            <div key={idx} className="text-red-700">Row {e.row} ({e.sku}): {e.error}</div>
+          ))}
+        </div>
+      )}
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex gap-1">
+          {(["all", "zero", "low"] as const).map((f) => (
+            <button
+              key={f}
+              onClick={() => setStockFilter(f)}
+              className={`px-2.5 py-1.5 rounded-lg text-xs font-bold border ${
+                stockFilter === f ? "bg-[#102A56] text-white border-[#102A56]" : "bg-white text-slate-600 border-slate-200"
+              }`}
+            >
+              {f === "all" ? "All" : f === "zero" ? `Out (${zeroCount})` : "Low Stock"}
+            </button>
+          ))}
+        </div>
+        <input
+          type="text"
+          placeholder="Search SKU or product..."
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+          className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs flex-1 min-w-[180px] max-w-xs"
+        />
       </div>
 
       {msg && <div className="text-xs font-bold text-[#16A34A] bg-emerald-50 px-3 py-2 rounded-xl">{msg}</div>}
       {errMsg && <div className="text-xs font-bold text-red-700 bg-red-50 px-3 py-2 rounded-xl">{errMsg}</div>}
 
-      <div className="overflow-x-auto max-h-[480px] border border-slate-200 rounded-xl">
+      {/* Mobile Touch-First Inventory Cards (< md) */}
+      <div className="md:hidden space-y-3">
+        {filtered.slice(0, 50).map((i: any) => (
+          <div key={i.inventory_id} className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-2.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="font-mono text-[11px] text-slate-500">{i.sku}</div>
+                <div className="font-bold text-sm text-[#102A56]">{i.product_name}</div>
+              </div>
+              <Badge tone={i.quantity_available <= 0 ? "red" : i.quantity_available <= (i.reorder_level ?? 5) ? "amber" : "green"}>
+                Avail: {i.quantity_available}
+              </Badge>
+            </div>
+            <div className="text-[11px] text-slate-500">On Hand: {i.quantity_on_hand} • Reserved: {i.quantity_reserved} • Alert ≤ {i.reorder_level ?? 5}</div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => { setQuickAction({ item: i, mode: "add" }); setQuickQty("10"); setQuickReason(""); }}
+                className="py-2 rounded-xl bg-emerald-600 text-white text-xs font-extrabold"
+              >
+                + Add Stock
+              </button>
+              <button
+                type="button"
+                onClick={() => { setQuickAction({ item: i, mode: "remove" }); setQuickQty("1"); setQuickReason(""); }}
+                className="py-2 rounded-xl bg-rose-600 text-white text-xs font-extrabold"
+              >
+                - Remove Stock
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Desktop Table (>= md) */}
+      <div className="hidden md:block overflow-x-auto max-h-[420px] border border-slate-200 rounded-xl">
         <table className="w-full text-xs text-left">
           <thead className="bg-slate-50 text-slate-600 uppercase font-bold sticky top-0">
             <tr>
@@ -664,8 +861,9 @@ export function BulkInventoryPanel({ items }: { items: any[] }) {
               <th className="p-2.5">On Hand</th>
               <th className="p-2.5">Reserved</th>
               <th className="p-2.5">Available</th>
-              <th className="p-2.5">Set On-Hand Qty</th>
-              <th className="p-2.5">Low-Stock Alert</th>
+              <th className="p-2.5">Quick +/-</th>
+              <th className="p-2.5">Set Qty</th>
+              <th className="p-2.5">Alert ≤</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
@@ -681,6 +879,12 @@ export function BulkInventoryPanel({ items }: { items: any[] }) {
                     <Badge tone={i.quantity_available <= 0 ? "red" : i.quantity_available <= (i.reorder_level ?? 5) ? "amber" : "green"}>
                       {i.quantity_available}
                     </Badge>
+                  </td>
+                  <td className="p-2.5 whitespace-nowrap">
+                    <div className="flex gap-1">
+                      <button type="button" onClick={() => { setQuickAction({ item: i, mode: "add" }); setQuickQty("10"); setQuickReason(""); }} className="px-2 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 font-bold hover:bg-emerald-100">+ Add</button>
+                      <button type="button" onClick={() => { setQuickAction({ item: i, mode: "remove" }); setQuickQty("1"); setQuickReason(""); }} className="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold hover:bg-rose-100">- Rem</button>
+                    </div>
                   </td>
                   <td className="p-2.5">
                     <input
@@ -707,6 +911,40 @@ export function BulkInventoryPanel({ items }: { items: any[] }) {
             })}
           </tbody>
         </table>
+      </div>
+
+      {/* Stock Movement History Ledger */}
+      <div className="pt-4 border-t border-slate-100 space-y-2">
+        <h3 className="text-sm font-extrabold text-[#102A56]">Stock Movement History</h3>
+        <div className="overflow-x-auto max-h-[260px] border border-slate-200 rounded-xl">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 text-slate-500 uppercase font-bold sticky top-0">
+              <tr>
+                <th className="p-2">SKU &amp; Product</th>
+                <th className="p-2">Prev</th>
+                <th className="p-2">Change</th>
+                <th className="p-2">New Stock</th>
+                <th className="p-2">Type &amp; Reason</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100">
+              {(moveData?.movements || []).map((m: any) => (
+                <tr key={m.id}>
+                  <td className="p-2 font-semibold text-[#102A56]">{m.sku} — {m.product_name}</td>
+                  <td className="p-2">{m.previous_stock}</td>
+                  <td className={`p-2 font-bold ${m.quantity_delta >= 0 ? "text-emerald-600" : "text-rose-600"}`}>
+                    {m.quantity_delta >= 0 ? `+${m.quantity_delta}` : m.quantity_delta}
+                  </td>
+                  <td className="p-2 font-bold">{m.updated_stock}</td>
+                  <td className="p-2 text-slate-500">{m.movement_type}{m.reason ? ` • ${m.reason}` : ""}</td>
+                </tr>
+              ))}
+              {(moveData?.movements || []).length === 0 && (
+                <tr><td colSpan={5} className="p-4 text-center text-slate-400">No stock movements recorded yet.</td></tr>
+              )}
+            </tbody>
+          </table>
+        </div>
       </div>
     </Card>
   );
