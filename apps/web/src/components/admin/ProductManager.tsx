@@ -48,6 +48,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
   const [primaryIdx, setPrimaryIdx] = useState(0);
   const [msg, setMsg] = useState("");
   const [errMsg, setErrMsg] = useState("");
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [uploading, setUploading] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiNotice, setAiNotice] = useState("");
@@ -164,6 +165,66 @@ export function ProductManager({ categories }: { categories: any[] }) {
     }
   };
 
+  const DECIMAL_RE = /^\d+(\.\d{1,2})?$/;
+  const INT_RE = /^\d+$/;
+
+  const validateSectionDE = (nextForm: typeof EMPTY_FORM, isPublishing: boolean): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    const mrpStr = nextForm.mrp.trim();
+    const sellStr = nextForm.selling_price.trim();
+    const wsStr = nextForm.wholesale_price.trim();
+    const costStr = nextForm.cost_price.trim();
+    const stockStr = nextForm.initial_stock.trim();
+    const thrStr = nextForm.low_stock_threshold.trim();
+
+    if (mrpStr !== "") {
+      if (!DECIMAL_RE.test(mrpStr)) errs.mrp = "Enter a valid non-negative price (e.g. 199 or 199.50).";
+      else if (isPublishing && Number(mrpStr) <= 0) errs.mrp = "MRP must be greater than ₹0 when publishing.";
+    } else if (isPublishing) {
+      errs.mrp = "MRP is required to publish.";
+    }
+
+    if (sellStr !== "") {
+      if (!DECIMAL_RE.test(sellStr)) errs.selling_price = "Enter a valid non-negative price (e.g. 149).";
+      else if (isPublishing && Number(sellStr) <= 0) errs.selling_price = "Selling price must be greater than ₹0 before publishing.";
+    } else if (isPublishing) {
+      errs.selling_price = "Selling price is required to publish.";
+    }
+
+    if (!errs.mrp && !errs.selling_price && mrpStr !== "" && sellStr !== "") {
+      const m = Number(mrpStr);
+      const s = Number(sellStr);
+      if (m > 0 && s > m) {
+        errs.selling_price = `Selling price (₹${s}) cannot exceed MRP (₹${m}).`;
+      }
+    }
+
+    if (wsStr !== "" && !DECIMAL_RE.test(wsStr)) {
+      errs.wholesale_price = "Enter a valid non-negative wholesale price (e.g. 120).";
+    }
+    if (costStr !== "" && !DECIMAL_RE.test(costStr)) {
+      errs.cost_price = "Enter a valid non-negative purchase cost (e.g. 85.50).";
+    }
+
+    if (stockStr === "") {
+      errs.initial_stock = "Stock quantity is required (enter 0 or higher).";
+    } else if (!INT_RE.test(stockStr)) {
+      errs.initial_stock = "Enter a whole number 0 or higher (no decimals, letters, or negatives).";
+    }
+
+    if (thrStr !== "" && !INT_RE.test(thrStr)) {
+      errs.low_stock_threshold = "Enter a whole number 0 or higher (e.g. 10).";
+    }
+    return errs;
+  };
+
+  const updateField = (key: keyof typeof EMPTY_FORM, val: string) => {
+    const next = { ...form, [key]: val };
+    setForm(next);
+    const liveErrs = validateSectionDE(next, false);
+    setFieldErrors((prev) => ({ ...prev, [key]: liveErrs[key] || "", ...(key === "mrp" || key === "selling_price" ? { selling_price: liveErrs.selling_price || "" } : {}) }));
+  };
+
   const saveProduct = async (publishStatus: "active" | "draft") => {
     setMsg("");
     setErrMsg("");
@@ -176,18 +237,20 @@ export function ProductManager({ categories }: { categories: any[] }) {
       setErrMsg("Please select a Category.");
       return;
     }
-    const mrpVal = Number(form.mrp || 0);
-    const sellVal = Number(form.selling_price || 0);
-    const stockVal = Number(form.initial_stock || 0);
-    const lowStockVal = Number(form.low_stock_threshold || 5);
-    if (mrpVal < 0 || sellVal < 0) {
-      setErrMsg("Prices cannot be negative.");
+    const willPublish = publishStatus === "active" && (form.publication_status || "published") === "published";
+    const errs = validateSectionDE(form, willPublish);
+    setFieldErrors(errs);
+    if (Object.values(errs).some(Boolean)) {
+      setErrMsg("Please fix the highlighted Pricing & Inventory validation errors before saving.");
       return;
     }
-    if (stockVal < 0 || lowStockVal < 0) {
-      setErrMsg("Stock quantity and low-stock threshold cannot be negative.");
-      return;
-    }
+
+    const mrpVal = form.mrp.trim() ? Number(form.mrp.trim()) : 0;
+    const sellVal = form.selling_price.trim() ? Number(form.selling_price.trim()) : 0;
+    const wsVal = form.wholesale_price.trim() ? Number(form.wholesale_price.trim()) : null;
+    const costVal = form.cost_price.trim() ? Number(form.cost_price.trim()) : null;
+    const stockVal = Number(form.initial_stock.trim());
+    const lowStockVal = form.low_stock_threshold.trim() ? Number(form.low_stock_threshold.trim()) : 5;
 
     try {
       let pid = form.id;
@@ -208,8 +271,8 @@ export function ProductManager({ categories }: { categories: any[] }) {
             warranty_info: form.warranty_info || null,
             mrp: mrpVal,
             selling_price: sellVal,
-            wholesale_price: form.wholesale_price ? Number(form.wholesale_price) : null,
-            cost_price: form.cost_price ? Number(form.cost_price) : null,
+            wholesale_price: wsVal,
+            cost_price: costVal,
             gst_rate: Number(form.gst_rate || 18),
             stock_quantity: stockVal,
             low_stock_threshold: lowStockVal,
@@ -231,8 +294,10 @@ export function ProductManager({ categories }: { categories: any[] }) {
             product_type: form.product_type,
             mrp: mrpVal,
             selling_price: sellVal,
-            wholesale_price: form.wholesale_price ? Number(form.wholesale_price) : null,
-            cost_price: form.cost_price ? Number(form.cost_price) : null,
+            wholesale_price: wsVal,
+            cost_price: costVal ?? 0,
+            low_stock_threshold: lowStockVal,
+            publication_status: publishStatus === "draft" ? "draft" : form.publication_status || "published",
             gst_rate: Number(form.gst_rate || 18),
             unit_of_measurement: form.unit_of_measurement,
             warranty_info: form.warranty_info || null,
@@ -250,8 +315,8 @@ export function ProductManager({ categories }: { categories: any[] }) {
                 model_name: form.model_number || null,
                 mrp: mrpVal,
                 selling_price: sellVal,
-                wholesale_price: form.wholesale_price ? Number(form.wholesale_price) : null,
-                initial_stock: Number(form.initial_stock || 0),
+                wholesale_price: wsVal,
+                initial_stock: stockVal,
               },
             ],
           }),
@@ -344,6 +409,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
         break;
       }
     }
+    setFieldErrors({});
     setForm({
       ...EMPTY_FORM,
       id: p.id,
@@ -359,12 +425,13 @@ export function ProductManager({ categories }: { categories: any[] }) {
       colour: primaryVar?.colour || specs.colour || "",
       size: primaryVar?.size || specs.size || "",
       warranty_info: p.warranty_info || "",
-      mrp: String(p.mrp ?? ""),
-      selling_price: String(p.selling_price ?? ""),
-      wholesale_price: p.wholesale_price ? String(p.wholesale_price) : "",
+      mrp: p.mrp !== undefined && p.mrp !== null ? String(p.mrp) : "",
+      selling_price: p.selling_price !== undefined && p.selling_price !== null ? String(p.selling_price) : "",
+      wholesale_price: p.wholesale_price !== undefined && p.wholesale_price !== null ? String(p.wholesale_price) : "",
+      cost_price: p.cost_price !== undefined && p.cost_price !== null ? String(p.cost_price) : "",
       gst_rate: String(p.gst_rate ?? "18.00"),
       initial_stock: String(primaryVar?.available_stock ?? p.available_stock ?? 0),
-      low_stock_threshold: "5",
+      low_stock_threshold: String(p.low_stock_threshold ?? 5),
       status: p.status || "active",
       publication_status: p.publication_status || "published",
     });
@@ -576,34 +643,106 @@ export function ProductManager({ categories }: { categories: any[] }) {
 
           <div className="space-y-3">
             <h3 className="text-sm font-extrabold uppercase tracking-wider text-[#2563EB]">Section D &amp; E — Pricing &amp; Inventory</h3>
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">MRP (₹) *</label>
-                <input type="number" min="0" placeholder="MRP (₹)" value={form.mrp} onChange={(e) => setForm({ ...form, mrp: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">MRP (₹) *</label>
+                <div className={`flex items-center rounded-xl border bg-white px-3 transition-all focus-within:ring-2 focus-within:ring-blue-100 ${fieldErrors.mrp ? "border-red-400 focus-within:border-red-500" : "border-slate-300 focus-within:border-[#2563EB]"}`}>
+                  <span className="text-sm font-bold text-slate-500 mr-1.5 select-none">₹</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Enter MRP (e.g. 199)"
+                    value={form.mrp}
+                    onChange={(e) => updateField("mrp", e.target.value)}
+                    className="w-full py-2.5 text-sm font-semibold text-[#102A56] bg-transparent outline-none"
+                  />
+                </div>
+                {fieldErrors.mrp && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.mrp}</p>}
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Selling Price (₹) *</label>
-                <input type="number" min="0" placeholder="Retail Price (₹)" value={form.selling_price} onChange={(e) => setForm({ ...form, selling_price: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-blue-200 text-sm font-bold" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Selling Price (₹) *</label>
+                <div className={`flex items-center rounded-xl border bg-white px-3 transition-all focus-within:ring-2 focus-within:ring-blue-100 ${fieldErrors.selling_price ? "border-red-400 focus-within:border-red-500" : "border-blue-300 focus-within:border-[#2563EB]"}`}>
+                  <span className="text-sm font-bold text-[#2563EB] mr-1.5 select-none">₹</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Enter Selling Price (e.g. 149)"
+                    value={form.selling_price}
+                    onChange={(e) => updateField("selling_price", e.target.value)}
+                    className="w-full py-2.5 text-sm font-bold text-[#102A56] bg-transparent outline-none"
+                  />
+                </div>
+                {fieldErrors.selling_price && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.selling_price}</p>}
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Wholesale Price (₹)</label>
-                <input type="number" min="0" placeholder="Wholesale Price (₹)" value={form.wholesale_price} onChange={(e) => setForm({ ...form, wholesale_price: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Wholesale Price (₹)</label>
+                <div className={`flex items-center rounded-xl border bg-white px-3 transition-all focus-within:ring-2 focus-within:ring-blue-100 ${fieldErrors.wholesale_price ? "border-red-400 focus-within:border-red-500" : "border-slate-300 focus-within:border-[#2563EB]"}`}>
+                  <span className="text-sm font-bold text-slate-500 mr-1.5 select-none">₹</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Enter Wholesale Price (e.g. 120)"
+                    value={form.wholesale_price}
+                    onChange={(e) => updateField("wholesale_price", e.target.value)}
+                    className="w-full py-2.5 text-sm font-semibold text-[#102A56] bg-transparent outline-none"
+                  />
+                </div>
+                {fieldErrors.wholesale_price && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.wholesale_price}</p>}
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Purchase Cost (₹ — Admin Only)</label>
-                <input type="number" min="0" placeholder="Purchase Cost (₹)" value={form.cost_price} onChange={(e) => setForm({ ...form, cost_price: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-amber-200 text-sm" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Purchase Cost (₹)</label>
+                <div className={`flex items-center rounded-xl border bg-white px-3 transition-all focus-within:ring-2 focus-within:ring-blue-100 ${fieldErrors.cost_price ? "border-red-400 focus-within:border-red-500" : "border-amber-300 focus-within:border-[#2563EB]"}`}>
+                  <span className="text-sm font-bold text-amber-600 mr-1.5 select-none">₹</span>
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    placeholder="Enter Purchase Cost (e.g. 85.50)"
+                    value={form.cost_price}
+                    onChange={(e) => updateField("cost_price", e.target.value)}
+                    className="w-full py-2.5 text-sm font-semibold text-[#102A56] bg-transparent outline-none"
+                  />
+                </div>
+                {fieldErrors.cost_price && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.cost_price}</p>}
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Stock Quantity *</label>
-                <input type="number" min="0" placeholder="Available Stock" value={form.initial_stock} onChange={(e) => setForm({ ...form, initial_stock: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-emerald-300 text-sm font-bold" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Stock Quantity *</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Enter Stock Quantity (e.g. 100)"
+                  value={form.initial_stock}
+                  onChange={(e) => updateField("initial_stock", e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border bg-white text-sm font-bold text-[#102A56] outline-none transition-all focus:ring-2 focus:ring-blue-100 ${fieldErrors.initial_stock ? "border-red-400 focus:border-red-500" : "border-emerald-400 focus:border-[#2563EB]"}`}
+                />
+                {fieldErrors.initial_stock && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.initial_stock}</p>}
               </div>
+
               <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Low-Stock Alert Threshold</label>
-                <input type="number" min="0" placeholder="5" value={form.low_stock_threshold} onChange={(e) => setForm({ ...form, low_stock_threshold: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Low-Stock Alert Threshold</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  placeholder="Enter Alert Threshold (e.g. 10)"
+                  value={form.low_stock_threshold}
+                  onChange={(e) => updateField("low_stock_threshold", e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border bg-white text-sm font-semibold text-[#102A56] outline-none transition-all focus:ring-2 focus:ring-blue-100 ${fieldErrors.low_stock_threshold ? "border-red-400 focus:border-red-500" : "border-slate-300 focus:border-[#2563EB]"}`}
+                />
+                {fieldErrors.low_stock_threshold && <p className="text-[11px] font-semibold text-red-600 mt-1">{fieldErrors.low_stock_threshold}</p>}
               </div>
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 mb-1">Publication Status</label>
-                <select value={form.publication_status} onChange={(e) => setForm({ ...form, publication_status: e.target.value })} className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm">
+
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[#102A56] mb-1">Publication Status</label>
+                <select value={form.publication_status} onChange={(e) => setForm({ ...form, publication_status: e.target.value })} className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-semibold text-[#102A56] focus:border-[#2563EB] focus:ring-2 focus:ring-blue-100 outline-none">
                   <option value="published">Published (Live)</option>
                   <option value="draft">Draft (Hidden)</option>
                   <option value="unpublished">Unpublished</option>

@@ -457,6 +457,8 @@ class ProductCreate(BaseModel):
     mrp: Decimal
     selling_price: Decimal
     wholesale_price: Optional[Decimal] = None
+    low_stock_threshold: int = 5
+    publication_status: str = "published"
     gst_rate: Decimal = Decimal("18.00")
     hsn_code: Optional[str] = None
     unit_of_measurement: str = "piece"
@@ -504,14 +506,39 @@ class ProductUpdate(BaseModel):
 def _can_view_wholesale(user: Optional[User]) -> bool:
     if not user:
         return False
+    if getattr(user, "is_staff", False):
+        return True
     if getattr(user, "customer_type", "individual") in {"wholesale", "b2b", "business"}:
         return True
     role_names = {r.name.lower() for r in getattr(user, "roles", [])}
     return bool(role_names & {"super_admin", "admin", "catalogue_manager", "wholesale_manager"})
 
 
-def _serialize_product(p: Product, stock_map: Dict[int, int], include_wholesale: bool = False) -> dict:
+def _get_reorder_map(db: Session, variant_ids: List[int]) -> Dict[int, int]:
+    if not variant_ids:
+        return {}
+    rows = db.execute(
+        select(Inventory.variant_id, func.min(Inventory.reorder_level))
+        .where(Inventory.variant_id.in_(variant_ids))
+        .group_by(Inventory.variant_id)
+    ).all()
+    return {vid: int(lvl) for vid, lvl in rows if lvl is not None}
+
+
+def _serialize_product(
+    p: Product,
+    stock_map: Dict[int, int],
+    include_wholesale: bool = False,
+    include_cost: bool = False,
+    reorder_map: Optional[Dict[int, int]] = None,
+) -> dict:
     total_stock = sum(stock_map.get(v.id, 0) for v in p.variants) if p.track_inventory else 9999
+    low_stock_thr = 5
+    if reorder_map and p.variants:
+        for v in p.variants:
+            if v.id in reorder_map:
+                low_stock_thr = reorder_map[v.id]
+                break
     discount_pct = 0
     if p.mrp and p.mrp > 0 and p.selling_price > 0 and p.selling_price < p.mrp:
         discount_pct = int(round(((p.mrp - p.selling_price) / p.mrp) * 100))
@@ -534,6 +561,8 @@ def _serialize_product(p: Product, stock_map: Dict[int, int], include_wholesale:
         "online_reference_price": float(p.online_reference_price) if p.online_reference_price is not None else None,
         "selling_price": float(p.selling_price),
         "wholesale_price": float(p.wholesale_price) if (include_wholesale and p.wholesale_price is not None) else None,
+        "cost_price": float(p.cost_price) if (include_cost and p.cost_price is not None and p.cost_price > 0) else None,
+        "low_stock_threshold": low_stock_thr,
         "discount_percentage": discount_pct,
         "gst_rate": float(p.gst_rate),
         "model_number": p.model_number,
@@ -711,8 +740,13 @@ def list_products(
 
     v_ids = [v.id for p in items for v in p.variants]
     stock_map = _get_stock_map(db, v_ids)
+    is_staff = bool(current_user and current_user.is_staff)
+    reorder_map = _get_reorder_map(db, v_ids) if is_staff else None
     result = {
-        "items": [_serialize_product(p, stock_map, include_wholesale=include_wholesale) for p in items],
+        "items": [
+            _serialize_product(p, stock_map, include_wholesale=include_wholesale, include_cost=is_staff, reorder_map=reorder_map)
+            for p in items
+        ],
         "total": int(total),
         "page": page,
         "page_size": page_size,
@@ -752,7 +786,15 @@ def get_product_detail(
         select(ProductQuestion).where(ProductQuestion.product_id == product.id).order_by(ProductQuestion.id.desc())
     ).scalars().all()
 
-    data = _serialize_product(product, stock_map, include_wholesale=_can_view_wholesale(current_user))
+    is_staff = bool(current_user and current_user.is_staff)
+    reorder_map = _get_reorder_map(db, [v.id for v in product.variants]) if is_staff else None
+    data = _serialize_product(
+        product,
+        stock_map,
+        include_wholesale=_can_view_wholesale(current_user),
+        include_cost=is_staff,
+        reorder_map=reorder_map,
+    )
     data["reviews"] = [
         {"id": r.id, "rating": r.rating, "title": r.title, "comment": r.comment, "created_at": r.created_at}
         for r in reviews
@@ -812,7 +854,7 @@ def create_product(
         is_trending=payload.is_trending,
         is_deal_of_day=payload.is_deal_of_day,
         verification_status="verified",
-        publication_status="published",
+        publication_status=payload.publication_status or "published",
         status="active",
         specifications=payload.specifications,
     )
@@ -854,6 +896,7 @@ def create_product(
             variant_id=var.id,
             quantity_on_hand=max(0, v_in.initial_stock),
             quantity_reserved=0,
+            reorder_level=max(0, payload.low_stock_threshold),
         )
         db.add(inv)
         db.flush()

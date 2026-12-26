@@ -292,3 +292,79 @@ def test_ai_description_generator_and_dual_assistants(nextgen_client):
 
     adm_rev = client.post("/api/v1/admin/ai/assistant", headers=a_headers, json={"question": "How much revenue was recorded this month?"})
     assert adm_rev.status_code == 200 and "monthly_revenue" in adm_rev.json()["metric"]
+
+
+def test_section_de_direct_manual_entry_roundtrip_and_cost_privacy(nextgen_client):
+    client, a_headers, _, IsoSession = nextgen_client
+    with IsoSession() as db:
+        cat = db.execute(select(Category)).scalars().first()
+        cat_id = cat.id
+
+    # Create product with decimal purchase cost 85.50, MRP 199, selling 149, wholesale 120, stock 100, threshold 10
+    cr = client.post(
+        "/api/v1/products",
+        headers=a_headers,
+        json={
+            "name": "Manual Entry Test Bangles",
+            "sku": "MANUAL-DE-001",
+            "category_id": cat_id,
+            "mrp": 199,
+            "selling_price": 149,
+            "wholesale_price": 120,
+            "cost_price": 85.50,
+            "low_stock_threshold": 10,
+            "publication_status": "published",
+            "variants": [
+                {
+                    "sku": "MANUAL-DE-001",
+                    "title": "Standard",
+                    "mrp": 199,
+                    "selling_price": 149,
+                    "wholesale_price": 120,
+                    "initial_stock": 100,
+                }
+            ],
+        },
+    )
+    assert cr.status_code == 201, cr.text
+    slug = cr.json()["slug"]
+    pid = cr.json()["id"]
+
+    # Reopen as Admin -> all 6 Section D & E fields restored accurately
+    adm_view = client.get(f"/api/v1/products/{slug}", headers=a_headers)
+    assert adm_view.status_code == 200
+    aj = adm_view.json()
+    assert aj["mrp"] == 199.0
+    assert aj["selling_price"] == 149.0
+    assert aj["wholesale_price"] == 120.0
+    assert aj["cost_price"] == 85.5
+    assert aj["available_stock"] == 100
+    assert aj["low_stock_threshold"] == 10
+
+    # Public customer sees updated price & stock, but NEVER sees admin-only cost_price
+    pub_view = client.get(f"/api/v1/products/{slug}").json()
+    assert pub_view["selling_price"] == 149.0
+    assert pub_view["available_stock"] == 100
+    assert pub_view["cost_price"] is None
+
+    # Edit all 6 values simultaneously via PATCH and verify persistence
+    upd = client.patch(
+        f"/api/v1/products/{pid}",
+        headers=a_headers,
+        json={
+            "mrp": 249,
+            "selling_price": 179.50,
+            "wholesale_price": 140,
+            "cost_price": 92.25,
+            "stock_quantity": 0,
+            "low_stock_threshold": 15,
+        },
+    )
+    assert upd.status_code == 200
+    adm_after = client.get(f"/api/v1/products/{slug}", headers=a_headers).json()
+    assert adm_after["mrp"] == 249.0
+    assert adm_after["selling_price"] == 179.5
+    assert adm_after["wholesale_price"] == 140.0
+    assert adm_after["cost_price"] == 92.25
+    assert adm_after["available_stock"] == 0
+    assert adm_after["low_stock_threshold"] == 15
