@@ -64,6 +64,7 @@ export function ProductManager({ categories }: { categories: any[] }) {
       const p = new URLSearchParams();
       if (search.trim()) p.set("q", search.trim());
       if (catFilter) p.set("category_slug", catFilter);
+      p.set("include_drafts", "true");
       p.set("page", String(page));
       p.set("page_size", "20");
       return apiFetch(`/products?${p.toString()}`);

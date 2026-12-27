@@ -1,6 +1,7 @@
 from decimal import Decimal
 import re
 from typing import Any, Dict, List, Optional
+from urllib.parse import unquote
 from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
 from pydantic import BaseModel, Field
 from sqlalchemy import case, func, or_, select
@@ -54,7 +55,7 @@ def list_categories(
     prod_counts = dict(
         db.execute(
             select(Product.category_id, func.count(Product.id))
-            .where(Product.status == "active")
+            .where(Product.status == "active", Product.publication_status == "published")
             .group_by(Product.category_id)
         ).all()
     )
@@ -638,6 +639,7 @@ def list_products(
     featured: Optional[bool] = None,
     trending: Optional[bool] = None,
     deals: Optional[bool] = None,
+    include_drafts: bool = False,
     sort: str = "relevance",
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
@@ -645,8 +647,10 @@ def list_products(
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
     include_wholesale = _can_view_wholesale(current_user)
+    is_staff = bool(current_user and current_user.is_staff)
+    show_drafts = bool(include_drafts and is_staff)
     cache_key = None
-    if not include_wholesale:
+    if not include_wholesale and not is_staff:
         cache_key = (
             f"products:public:{q}:{category_slug}:{category_id}:{brand_id}:{size}:{colour}:"
             f"{in_stock}:{min_price}:{max_price}:{featured}:{trending}:{deals}:{sort}:{page}:{page_size}"
@@ -656,6 +660,8 @@ def list_products(
             return cached
 
     filter_stmt = select(Product.id).where(Product.status == "active")
+    if not show_drafts:
+        filter_stmt = filter_stmt.where(Product.publication_status == "published")
 
     if q:
         term = f"%{q.strip()}%"
@@ -762,16 +768,17 @@ def get_product_detail(
     db: Session = Depends(get_db),
     current_user: Optional[User] = Depends(get_current_user_optional),
 ):
+    decoded_slug = unquote(slug_or_id).strip()
     stmt = select(Product).options(
         selectinload(Product.category),
         selectinload(Product.brand),
         selectinload(Product.images),
         selectinload(Product.variants),
     )
-    if slug_or_id.isdigit():
-        stmt = stmt.where(Product.id == int(slug_or_id))
+    if decoded_slug.isdigit():
+        stmt = stmt.where(Product.id == int(decoded_slug))
     else:
-        stmt = stmt.where(Product.slug == slug_or_id)
+        stmt = stmt.where(or_(Product.slug == slug_or_id, Product.slug == decoded_slug))
     product = db.execute(stmt).scalar_one_or_none()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
@@ -824,7 +831,7 @@ def create_product(
     clean_name = sanitize_plain_text(payload.name) or ""
     if len(clean_name) < 2:
         raise HTTPException(status_code=400, detail="Product name must contain valid text.")
-    slug = payload.slug or f"{_slugify(clean_name)}-{payload.sku.lower()}"
+    slug = _slugify(payload.slug) if payload.slug else _slugify(f"{clean_name}-{payload.sku}")
     if db.execute(select(Product).where(or_(Product.sku == payload.sku, Product.slug == slug))).scalar_one_or_none():
         raise HTTPException(status_code=409, detail="Product with this SKU or slug already exists.")
 

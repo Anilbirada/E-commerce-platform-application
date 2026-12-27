@@ -142,9 +142,36 @@ export default function ProductDetailPage() {
 
   if (isLoading) return <LoadingState label="Loading product details..." />;
   if (error || !product) {
+    const errMsg = (error as Error)?.message || "Product not found";
+    const isNotFound = /not found/i.test(errMsg) || !product;
+    if (isNotFound) {
+      return (
+        <div className="max-w-3xl mx-auto px-4 py-14">
+          <div className="bg-white rounded-3xl border border-slate-200/80 shadow-card p-8 sm:p-10 text-center space-y-4">
+            <div className="w-14 h-14 rounded-2xl bg-blue-50 text-brand-primary flex items-center justify-center mx-auto">
+              <Store className="w-7 h-7" />
+            </div>
+            <h1 className="text-xl sm:text-2xl font-extrabold text-brand-navy">
+              This product is currently unavailable
+            </h1>
+            <p className="text-sm text-brand-muted max-w-md mx-auto">
+              The item you&apos;re looking for may have been updated or moved out of our active storefront catalogue. Explore our available products below.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+              <Link href="/products">
+                <Button size="md">Browse All Products</Button>
+              </Link>
+              <Link href="/">
+                <Button size="md" variant="outline">Back to Home</Button>
+              </Link>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <div className="max-w-5xl mx-auto p-6">
-        <ErrorState message={(error as Error)?.message || "Product not found"} onRetry={() => refetch()} />
+        <ErrorState message={errMsg} onRetry={() => refetch()} />
       </div>
     );
   }
