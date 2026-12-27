@@ -22,6 +22,7 @@ import {
 import { apiFetch } from "@/lib/api";
 import { buildWhatsAppHref } from "@/components/FloatingWhatsAppButton";
 import { useAuthStore } from "@/store/authStore";
+import { useDiscoveryStore } from "@/store/compareStore";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ProductVisual } from "@/components/ui/ProductVisual";
 import { ProductCard } from "@/components/ProductCard";
@@ -32,7 +33,11 @@ export default function ProductDetailPage() {
   const router = useRouter();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const { setGuestToken, user } = useAuthStore();
+  const { setGuestToken, user, accessToken } = useAuthStore();
+  const { addGuestRecentlyViewed } = useDiscoveryStore();
+  const [reviewRating, setReviewRating] = useState(5);
+  const [reviewTitle, setReviewTitle] = useState("");
+  const [reviewComment, setReviewComment] = useState("");
 
   const [selectedVariantId, setSelectedVariantId] = useState<number | null>(null);
   const [activeImageIdx, setActiveImageIdx] = useState(0);
@@ -55,11 +60,35 @@ export default function ProductDetailPage() {
     queryFn: () => apiFetch(`/products/${slug}`),
   });
 
-  // Track deduplicated product view for real dynamic trending rankings
+  // Track deduplicated product view + recently viewed history
   useEffect(() => {
     if (!product?.id) return;
     apiFetch(`/products/${product.id}/track-view`, { method: "POST" }).catch(() => {});
-  }, [product?.id]);
+    if (user && accessToken) {
+      apiFetch(`/customers/recently-viewed/${product.id}`, { method: "POST" }).catch(() => {});
+    } else {
+      addGuestRecentlyViewed(product);
+    }
+  }, [product?.id, user, accessToken, addGuestRecentlyViewed]);
+
+  const submitReview = useMutation({
+    mutationFn: () =>
+      apiFetch(`/products/${product.id}/reviews`, {
+        method: "POST",
+        body: JSON.stringify({
+          rating: reviewRating,
+          title: reviewTitle.trim() || undefined,
+          comment: reviewComment.trim() || undefined,
+        }),
+      }),
+    onSuccess: () => {
+      setReviewTitle("");
+      setReviewComment("");
+      showToast("Review submitted! It will appear once approved.", "success");
+      refetch();
+    },
+    onError: (err: any) => showToast(err.message || "Could not submit review", "error"),
+  });
 
   const { data: relatedData } = useQuery({
     queryKey: ["related-products", product?.category_id],
@@ -191,7 +220,7 @@ export default function ProductDetailPage() {
   const related = (relatedData?.items || []).filter((p: any) => p.id !== product.id).slice(0, 4);
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 py-8 space-y-14">
+    <div className="max-w-[1440px] mx-auto px-4 py-8 pb-28 lg:pb-12 space-y-14">
       {/* Breadcrumb */}
       <div className="text-xs font-medium text-brand-muted flex items-center gap-2">
         <Link href="/" className="hover:text-brand-primary">Home</Link>
@@ -565,6 +594,82 @@ export default function ProductDetailPage() {
           </Card>
         </div>
       </div>
+
+      {/* VERIFIED CUSTOMER REVIEWS & FAQS */}
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-8 pt-6 border-t border-slate-200">
+        <div className="lg:col-span-7 space-y-4">
+          <h2 className="text-xl sm:text-2xl font-extrabold text-brand-navy">
+            Customer Reviews ({product.reviews?.length || 0})
+          </h2>
+          {product.reviews?.length > 0 ? (
+            <div className="space-y-3">
+              {product.reviews.map((rev: any) => (
+                <Card key={rev.id} className="p-4 space-y-1.5 border border-slate-200/80">
+                  <div className="flex items-center gap-2">
+                    <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-700 text-xs font-bold">
+                      {rev.rating} <Star className="w-3 h-3 fill-current" />
+                    </span>
+                    {rev.title && <span className="font-bold text-sm text-brand-navy">{rev.title}</span>}
+                  </div>
+                  {rev.comment && <p className="text-sm text-slate-600">{rev.comment}</p>}
+                </Card>
+              ))}
+            </div>
+          ) : (
+            <p className="text-sm text-brand-muted">No verified customer reviews yet for this product.</p>
+          )}
+        </div>
+
+        <div className="lg:col-span-5">
+          <Card className="p-5 space-y-3 border border-slate-200/80">
+            <h3 className="text-base font-extrabold text-brand-navy">Write a Customer Review</h3>
+            {user ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  submitReview.mutate();
+                }}
+                className="space-y-3"
+              >
+                <div className="flex items-center gap-1.5">
+                  {[1, 2, 3, 4, 5].map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => setReviewRating(n)}
+                      aria-label={`Rate ${n} stars`}
+                      className={`p-1.5 rounded-lg ${n <= reviewRating ? "text-amber-500" : "text-slate-300"}`}
+                    >
+                      <Star className="w-5 h-5 fill-current" />
+                    </button>
+                  ))}
+                </div>
+                <input
+                  value={reviewTitle}
+                  onChange={(e) => setReviewTitle(e.target.value)}
+                  placeholder="Review headline (optional)"
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+                <textarea
+                  rows={3}
+                  value={reviewComment}
+                  onChange={(e) => setReviewComment(e.target.value)}
+                  placeholder="Share your honest experience with this product..."
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm"
+                />
+                <Button type="submit" size="sm" disabled={submitReview.isPending}>
+                  Submit Review
+                </Button>
+              </form>
+            ) : (
+              <div className="text-xs text-slate-600 space-y-2">
+                <p>Sign in with your customer account to write a verified review.</p>
+                <Link href="/auth"><Button size="sm" variant="outline">Sign In to Review</Button></Link>
+              </div>
+            )}
+          </Card>
+        </div>
+      </section>
 
       {/* RELATED PRODUCTS */}
       {related.length > 0 && (

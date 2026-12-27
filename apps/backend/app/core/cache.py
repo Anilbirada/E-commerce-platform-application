@@ -84,7 +84,7 @@ def cache_set(key: str, value: Any, ttl_seconds: int = 60) -> None:
 def cache_invalidate_prefix(prefix: str) -> None:
     prefixes = [prefix]
     if prefix in {"products:public:", "categories:", "settings:", "inventory:"}:
-        prefixes.extend(["bff:", "trending:"])
+        prefixes.extend(["bff:", "trending:", "homepage:"])
     r = _get_redis()
     if r is not None:
         try:

@@ -4,9 +4,10 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShoppingCart, Star, Heart, Zap, Eye, X, ExternalLink, Flame, Award } from "lucide-react";
+import { ShoppingCart, Star, Heart, Zap, Eye, X, ExternalLink, Flame, Award, Scale } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import { useDiscoveryStore } from "@/store/compareStore";
 import { useToast } from "@/components/ui/ToastProvider";
 import { ProductVisual } from "@/components/ui/ProductVisual";
 import { Badge, Button } from "@/components/ui/DesignSystem";
@@ -26,7 +27,9 @@ export const ProductCard = React.memo(function ProductCard({
   const qc = useQueryClient();
   const { showToast } = useToast();
   const { setGuestToken, user, accessToken } = useAuthStore();
+  const { compareItems, toggleCompare } = useDiscoveryStore();
   const [quickViewOpen, setQuickViewOpen] = useState(false);
+  const isCompared = compareItems.some((c) => c.id === product.id);
 
   const sellingPrice = Number(product.selling_price || 0);
   const mrp = Number(product.mrp || 0);
@@ -182,6 +185,34 @@ export const ProductCard = React.memo(function ProductCard({
               className="w-8 h-8 rounded-full bg-white/95 hover:scale-110 flex items-center justify-center shadow-sm border border-slate-100 text-slate-600 hover:text-fuchsia-700 transition-all focus-visible:ring-2 focus-visible:ring-fuchsia-600"
             >
               <Eye className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.preventDefault();
+                const res = toggleCompare({
+                  id: product.id,
+                  name: product.name,
+                  slug: product.slug,
+                  selling_price: sellingPrice,
+                  image_url: primaryImage,
+                });
+                if (res.limitReached) {
+                  showToast("You can compare up to 4 products at once.", "info");
+                } else {
+                  showToast(
+                    res.added ? `Added "${product.name}" to Compare` : `Removed from Compare`,
+                    "success"
+                  );
+                }
+              }}
+              aria-label={isCompared ? `Remove ${product.name} from compare` : `Compare ${product.name}`}
+              aria-pressed={isCompared}
+              className={`w-8 h-8 rounded-full bg-white/95 hover:scale-110 flex items-center justify-center shadow-sm border border-slate-100 transition-all focus-visible:ring-2 focus-visible:ring-fuchsia-600 ${
+                isCompared ? "text-fuchsia-700 bg-fuchsia-50 border-fuchsia-200" : "text-slate-600 hover:text-fuchsia-700"
+              }`}
+            >
+              <Scale className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

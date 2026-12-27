@@ -85,6 +85,10 @@ const AdminTrendingPanel = dynamic(
   () => import("@/components/admin/AdminTrendingPanel").then((m) => m.AdminTrendingPanel),
   { ssr: false, loading: TabLoader }
 );
+const AdminHomepagePanel = dynamic(
+  () => import("@/components/admin/AdminHomepagePanel").then((m) => m.AdminHomepagePanel),
+  { ssr: false, loading: TabLoader }
+);
 
 export default function AdminPortalPage() {
   const router = useRouter();
@@ -567,6 +571,7 @@ export default function AdminPortalPage() {
         )
       )}
 
+      {tab === "homepage_cms" && <AdminHomepagePanel />}
       {tab === "trending" && <AdminTrendingPanel />}
       {tab === "invoices" && <InvoicesPanel />}
       {tab === "ai_pricing" && <AiPricingProfitManager />}

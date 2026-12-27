@@ -33,6 +33,7 @@ from app.api.v1 import (
     printing,
     settings as settings_router,
     trending as trending_router,
+    homepage as homepage_router,
 )
 
 settings = get_settings()
@@ -133,8 +134,9 @@ def _is_postgres_schema_ready() -> bool:
         with engine.connect() as conn:
             bs = conn.execute(text("SELECT 1 FROM business_settings LIMIT 1")).first()
             bz = conn.execute(text("SELECT 1 FROM bengaluru_zones LIMIT 1")).first()
-            # Ensure trending tables also exist before skipping create_all
+            # Ensure trending & homepage CMS tables also exist before skipping create_all
             conn.execute(text("SELECT 1 FROM trending_configs LIMIT 1")).first()
+            conn.execute(text("SELECT 1 FROM homepage_section_configs LIMIT 1")).first()
             return bs is not None and bz is not None
     except Exception:
         return False
@@ -194,6 +196,7 @@ PUBLIC_CACHEABLE_PREFIXES = (
     "/api/v1/products",
     "/api/v1/brands",
     "/api/v1/trending-products",
+    "/api/v1/homepage/layout",
 )
 
 
@@ -243,6 +246,7 @@ app.include_router(health.router, prefix=prefix)
 app.include_router(settings_router.router, prefix=prefix)
 app.include_router(auth.router, prefix=prefix)
 app.include_router(customers.router, prefix=prefix)
+app.include_router(homepage_router.router, prefix=prefix)
 app.include_router(catalogue.router, prefix=prefix)
 app.include_router(catalogue_manager.router, prefix=prefix)
 app.include_router(inventory.router, prefix=prefix)

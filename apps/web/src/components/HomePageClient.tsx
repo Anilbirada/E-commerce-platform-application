@@ -19,8 +19,15 @@ import {
   Building2,
   MapPin,
   Phone,
+  Award,
+  Heart,
+  Clock,
+  Star,
+  Trash2,
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
+import { useAuthStore } from "@/store/authStore";
+import { useDiscoveryStore } from "@/store/compareStore";
 import { ProductCard } from "@/components/ProductCard";
 import { TrendingProductsSection } from "@/components/TrendingProductsSection";
 import {
@@ -96,6 +103,8 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
   const [slideIdx, setSlideIdx] = useState(0);
   const queryClient = useQueryClient();
   const seededRef = useRef(false);
+  const { user, accessToken } = useAuthStore();
+  const { guestRecentlyViewed, clearGuestRecentlyViewed } = useDiscoveryStore();
 
   // Synchronously seed shared Navbar/Footer queries from SSR/ISR BFF payload on first render
   // to prevent duplicate startup /settings and /categories requests.
@@ -109,17 +118,6 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
     }
   }
 
-  useEffect(() => {
-    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
-      return;
-    }
-    const timer = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) return;
-      setSlideIdx((prev) => (prev + 1) % HERO_SLIDES.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, []);
-
   const { data: bff, isLoading, error, refetch } = useQuery<StorefrontBffData>({
     queryKey: ["storefront-bff"],
     queryFn: () => apiFetch("/bff/storefront"),
@@ -127,6 +125,42 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
     initialDataUpdatedAt: initialBff ? Date.now() : undefined,
     staleTime: 120_000,
   });
+
+  const { data: layoutData } = useQuery({
+    queryKey: ["homepage-layout"],
+    queryFn: () => apiFetch("/homepage/layout"),
+    staleTime: 60_000,
+  });
+
+  const { data: recData } = useQuery({
+    queryKey: ["customer-recommendations", Boolean(user)],
+    queryFn: () => apiFetch("/customers/recommendations?limit=10"),
+    staleTime: 60_000,
+  });
+
+  const { data: rvData, refetch: refetchRv } = useQuery({
+    queryKey: ["recently-viewed", Boolean(user && accessToken)],
+    queryFn: () => apiFetch("/customers/recently-viewed?limit=10"),
+    enabled: Boolean(user && accessToken),
+    staleTime: 60_000,
+  });
+
+  const activeBanners = (layoutData?.banners?.length ? layoutData.banners : HERO_SLIDES);
+  const sectionMap = new Map<string, any>(
+    (layoutData?.sections || []).map((s: any) => [s.section_key, s])
+  );
+  const isSectionVisible = (key: string) => sectionMap.get(key)?.is_visible !== false;
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+    const timer = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      setSlideIdx((prev) => (prev + 1) % activeBanners.length);
+    }, 6000);
+    return () => clearInterval(timer);
+  }, [activeBanners.length]);
 
   // Seed shared Navbar/Footer queries from the single BFF payload to eliminate duplicate API round-trips
   useEffect(() => {
@@ -150,17 +184,22 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
       ].includes(c.slug)
   );
   const featured = bff?.featured || [];
-  const deals = bff?.deals || [];
-  const trending = bff?.trending || [];
-  const liveProductCount = (bff?.categories || []).reduce(
-    (sum: number, c: any) => sum + Number(c.product_count || 0),
-    0
-  );
-  const slide = HERO_SLIDES[slideIdx];
+  const deals = layoutData?.deals_of_day?.length ? layoutData.deals_of_day : (bff?.deals || []);
+  const bestSellers = layoutData?.best_sellers || [];
+  const newArrivals = layoutData?.new_arrivals || [];
+  const customerFavourites = layoutData?.customer_favourites || [];
+  const recommended = recData?.items || [];
+  const recentlyViewed = user && accessToken ? (rvData?.items || []) : guestRecentlyViewed;
+  const approvedReviews = layoutData?.approved_reviews || [];
+
+  const liveProductCount =
+    layoutData?.catalogue_stats?.total_published ||
+    (bff?.categories || []).reduce((sum: number, c: any) => sum + Number(c.product_count || 0), 0);
+  const slide = activeBanners[slideIdx % activeBanners.length] || HERO_SLIDES[0];
   const showSkeletons = isLoading && !bff;
 
   return (
-    <div className="bg-[#F7F9FC] min-h-screen pb-16 space-y-10">
+    <div className="bg-[#F7F9FC] min-h-screen pb-24 md:pb-16 space-y-10">
       {/* HERO CAROUSEL WITH REAL PRODUCT PHOTOGRAPHY */}
       <section className="max-w-[1440px] mx-auto px-4 pt-5">
         <div className={`relative rounded-3xl overflow-hidden bg-gradient-to-r ${slide.bg} text-white shadow-elevated`}>
@@ -336,10 +375,39 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
       </section>
 
       {/* DYNAMIC TRENDING PRODUCTS (MIN 30 TARGET, LIVE POSTGRESQL) */}
-      <TrendingProductsSection categories={categories} />
+      {isSectionVisible("trending") && <TrendingProductsSection categories={categories} />}
 
-      {/* PRICED HIGHLIGHTS / TODAY'S OFFERS */}
-      {deals.length > 0 && (
+      {/* BEST SELLERS */}
+      {isSectionVisible("best_sellers") && bestSellers.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-fuchsia-700 to-purple-700 text-white flex items-center justify-center">
+                <Award className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">
+                  {sectionMap.get("best_sellers")?.title || "Best Sellers"}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500">
+                  {sectionMap.get("best_sellers")?.subtitle || "Most purchased store favourites backed by real orders"}
+                </p>
+              </div>
+            </div>
+            <Link href="/trending-products?sort=most_purchased" className="text-xs sm:text-sm font-bold text-fuchsia-700 hover:underline">
+              View All &rarr;
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {bestSellers.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* DEALS OF THE DAY */}
+      {isSectionVisible("deals") && deals.length > 0 && (
         <section className="max-w-[1440px] mx-auto px-4">
           <div className="flex items-center justify-between mb-5">
             <div className="flex items-center gap-2.5">
@@ -347,43 +415,171 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
                 <Flame className="w-5 h-5" />
               </div>
               <div>
-                <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Ready-to-Buy Highlights</h2>
-                <p className="text-sm text-slate-500">Confirmed-price jewellery &amp; store specials</p>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">
+                  {sectionMap.get("deals")?.title || "Deals of the Day"}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500">
+                  {sectionMap.get("deals")?.subtitle || "Verified-price specials & genuine savings"}
+                </p>
               </div>
             </div>
-            <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
+            <Link href="/products" className="text-xs sm:text-sm font-bold text-[#2563EB] hover:underline">
               View All &rarr;
             </Link>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {deals.map((p: any) => (
-              <ProductCard key={p.id} product={p} />
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {deals.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
             ))}
           </div>
         </section>
       )}
 
-      {/* FEATURED CATALOGUE */}
-      <section className="max-w-[1440px] mx-auto px-4">
-        <div className="flex items-center justify-between mb-5">
-          <div>
-            <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Featured Catalogue</h2>
-            <p className="text-sm text-slate-500">Handpicked from our 324-item store catalogue</p>
+      {/* NEW ARRIVALS */}
+      {isSectionVisible("new_arrivals") && newArrivals.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">
+                {sectionMap.get("new_arrivals")?.title || "New Arrivals"}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                {sectionMap.get("new_arrivals")?.subtitle || "Freshly added items across jewellery, stationery, beauty & pooja"}
+              </p>
+            </div>
+            <Link href="/trending-products?sort=newest" className="text-xs sm:text-sm font-bold text-fuchsia-700 hover:underline">
+              View All &rarr;
+            </Link>
           </div>
-          <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
-            View All 324+ Products &rarr;
-          </Link>
-        </div>
-        {showSkeletons ? (
-          <ProductGridSkeleton count={8} />
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-            {featured.slice(0, 8).map((p: any) => (
-              <ProductCard key={p.id} product={p} />
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {newArrivals.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
             ))}
           </div>
-        )}
-      </section>
+        </section>
+      )}
+
+      {/* CUSTOMER FAVOURITES */}
+      {isSectionVisible("favourites") && customerFavourites.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-pink-50 text-pink-600 flex items-center justify-center">
+                <Heart className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">
+                  {sectionMap.get("favourites")?.title || "Customer Favourites"}
+                </h2>
+                <p className="text-xs sm:text-sm text-slate-500">
+                  {sectionMap.get("favourites")?.subtitle || "Most wishlisted & top-rated picks"}
+                </p>
+              </div>
+            </div>
+            <Link href="/trending-products?sort=favourites" className="text-xs sm:text-sm font-bold text-fuchsia-700 hover:underline">
+              View All &rarr;
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {customerFavourites.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* RECOMMENDED FOR YOU */}
+      {isSectionVisible("recommended") && recommended.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="flex items-center justify-between mb-5">
+            <div>
+              <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">
+                {sectionMap.get("recommended")?.title || "Recommended for You"}
+              </h2>
+              <p className="text-xs sm:text-sm text-slate-500">
+                {recData?.personalized
+                  ? "Personalized from your recent browsing & wishlist interests"
+                  : "Popular ready-to-buy picks from ADHYA FANCY GENERAL STORE"}
+              </p>
+            </div>
+            <Link href="/products" className="text-xs sm:text-sm font-bold text-[#2563EB] hover:underline">
+              Browse All {liveProductCount > 0 ? liveProductCount : ""} Products &rarr;
+            </Link>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {recommended.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* RECENTLY VIEWED (WITH PRIVACY CLEAR HISTORY) */}
+      {isSectionVisible("recently_viewed") && recentlyViewed.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="flex items-center justify-between mb-5">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-slate-100 text-slate-700 flex items-center justify-center">
+                <Clock className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">Recently Viewed</h2>
+                <p className="text-xs sm:text-sm text-slate-500">Pick up right where you left off</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                if (user && accessToken) {
+                  await apiFetch("/customers/recently-viewed", { method: "DELETE" }).catch(() => {});
+                  refetchRv();
+                } else {
+                  clearGuestRecentlyViewed();
+                }
+              }}
+              className="inline-flex items-center gap-1 text-xs font-bold text-slate-500 hover:text-red-600"
+            >
+              <Trash2 className="w-3.5 h-3.5" /> Clear History
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+            {recentlyViewed.slice(0, 10).map((p: any) => (
+              <ProductCard key={p.id} product={p} compact />
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* VERIFIED CUSTOMER REVIEWS */}
+      {isSectionVisible("reviews") && approvedReviews.length > 0 && (
+        <section className="max-w-[1440px] mx-auto px-4">
+          <div className="mb-5">
+            <h2 className="text-xl sm:text-2xl font-extrabold text-[#153E75]">Verified Customer Reviews</h2>
+            <p className="text-xs sm:text-sm text-slate-500">Real feedback from ADHYA FANCY GENERAL STORE shoppers</p>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {approvedReviews.map((rev: any) => (
+              <Card key={rev.id} className="p-5 space-y-2 border border-slate-200/80">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1 text-amber-500">
+                    {Array.from({ length: rev.rating || 5 }).map((_, i) => (
+                      <Star key={i} className="w-3.5 h-3.5 fill-current" />
+                    ))}
+                  </div>
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    Verified
+                  </span>
+                </div>
+                {rev.title && <div className="font-bold text-sm text-[#153E75]">{rev.title}</div>}
+                {rev.comment && <p className="text-xs text-slate-600 leading-relaxed line-clamp-3">{rev.comment}</p>}
+                <Link href={`/products/${rev.product_slug}`} className="text-xs font-bold text-fuchsia-700 hover:underline block pt-1">
+                  {rev.product_name} &rarr;
+                </Link>
+              </Card>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* SERVICES, WHOLESALE & STORE CONTACT */}
       <section className="max-w-[1440px] mx-auto px-4 grid grid-cols-1 md:grid-cols-3 gap-5">

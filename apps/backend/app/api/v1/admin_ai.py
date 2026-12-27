@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+import re
 from typing import Any, Dict, List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from pydantic import BaseModel
@@ -482,13 +483,36 @@ def ai_shopping_assistant(
             "grounded": True,
         }
 
-    # 2. Delivery policy / minimum order / free delivery
-    if any(w in lower_q for w in ("delivery", "shipping", "minimum", "free delivery", "pin code", "bengaluru", "pickup")):
+    # 2. Delivery policy / live 6-digit Bengaluru PIN check
+    pin_match = re.search(r"\b([1-9][0-9]{5})\b", query)
+    if pin_match or any(w in lower_q for w in ("delivery", "shipping", "minimum", "free delivery", "pin code", "pincode", "bengaluru", "pickup")):
+        if pin_match:
+            from app.api.v1.b2b_delivery import check_pincode_serviceability
+            pin_info = check_pincode_serviceability(pin_code=pin_match.group(1), order_amount=None, db=db)
+            if pin_info.get("serviceable"):
+                return {
+                    "reply": (
+                        f"Yes! PIN {pin_match.group(1)} ({pin_info.get('locality_name') or pin_info.get('area_name')}, "
+                        f"{pin_info.get('zone_name') or 'Bengaluru'}) is serviceable. "
+                        f"FREE Home Delivery on orders of ₹{int(pin_info.get('minimum_order_value') or 500)}+ "
+                        f"(Est. {pin_info.get('estimated_days') or '1-2 days'}), or FREE Physical Store Pickup at Yaranadahalli."
+                    ),
+                    "recommendations": [],
+                    "whatsapp_url": wa_url,
+                    "grounded": True,
+                }
+            return {
+                "reply": pin_info.get("message") or f"PIN {pin_match.group(1)} is currently outside our Bengaluru home delivery zones. Free Store Pickup is available at Yaranadahalli.",
+                "recommendations": [],
+                "whatsapp_url": wa_url,
+                "grounded": True,
+            }
         return {
             "reply": (
                 "Home Delivery across Bengaluru (5 Zones, 110+ verified localities) is FREE on orders of ₹500 or more! "
                 "For orders below ₹500, you can add more items to reach ₹500 or choose FREE Physical Store Pickup at "
-                f"{setting.physical_address if setting and setting.physical_address else '#108, Pillappa Building, Yaranadahalli, Karnataka – 560105'}."
+                f"{setting.physical_address if setting and setting.physical_address else '#108, Pillappa Building, Yaranadahalli, Karnataka – 560105'}. "
+                "Share your 6-digit PIN code here and I'll check serviceability immediately!"
             ),
             "recommendations": [],
             "whatsapp_url": wa_url,
@@ -522,25 +546,37 @@ def ai_shopping_assistant(
             "grounded": True,
         }
 
-    # 5. Live PostgreSQL Product Search (published products only, real prices & live stock)
-    stop_words = {"what", "show", "have", "price", "cost", "stock", "available", "product", "products", "find", "please", "want", "need", "compare", "with", "this", "that", "your", "from", "the", "for", "are", "you", "can", "buy"}
-    keywords = [w.strip("?,!.") for w in lower_q.split() if len(w.strip("?,!.")) > 2 and w.strip("?,!.") not in stop_words]
+    # 5. Live PostgreSQL Product Search (published products only, budget & in-stock aware)
+    budget_match = re.search(r"(?:under|below|less than|within|max|budget)\s*(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)", lower_q)
+    max_budget = float(budget_match.group(1)) if budget_match else None
+    wants_in_stock = any(phrase in lower_q for phrase in ("in stock", "in-stock", "available now", "ready to buy"))
+
+    stop_words = {"what", "show", "have", "price", "cost", "stock", "available", "product", "products", "find", "please", "want", "need", "compare", "with", "this", "that", "your", "from", "the", "for", "are", "you", "can", "buy", "under", "below", "less", "than", "within", "budget", "currently", "best", "which"}
+    keywords = [
+        w.strip("?,!.₹")
+        for w in lower_q.split()
+        if len(w.strip("?,!.₹")) > 2 and w.strip("?,!.₹") not in stop_words and not w.strip("?,!.₹").isdigit()
+    ]
     recommendations = []
-    if keywords:
-        filters = [
-            or_(
-                Product.name.ilike(f"%{kw}%"),
-                Product.short_description.ilike(f"%{kw}%"),
-                Product.sku.ilike(f"%{kw}%"),
-            )
-            for kw in keywords[:4]
-        ]
-        products = db.execute(
+    if keywords or max_budget is not None or wants_in_stock:
+        stmt = (
             select(Product)
             .options(selectinload(Product.images), selectinload(Product.variants))
-            .where(Product.status == "active", Product.publication_status == "published", Product.selling_price > 0, or_(*filters))
-            .limit(6)
-        ).scalars().all()
+            .where(Product.status == "active", Product.publication_status == "published", Product.selling_price > 0)
+        )
+        if max_budget is not None:
+            stmt = stmt.where(Product.selling_price <= max_budget)
+        if keywords:
+            filters = [
+                or_(
+                    Product.name.ilike(f"%{kw}%"),
+                    Product.short_description.ilike(f"%{kw}%"),
+                    Product.sku.ilike(f"%{kw}%"),
+                )
+                for kw in keywords[:4]
+            ]
+            stmt = stmt.where(or_(*filters))
+        products = db.execute(stmt.order_by(Product.selling_price.asc()).limit(24 if wants_in_stock else 6)).scalars().all()
         v_ids = [v.id for p in products for v in p.variants]
         inv_map: Dict[int, int] = {}
         if v_ids:
@@ -549,6 +585,8 @@ def ai_shopping_assistant(
         for p in products:
             pv = p.variants[0] if p.variants else None
             avail = sum(inv_map.get(v.id, 0) for v in p.variants) if p.track_inventory else 999
+            if wants_in_stock and avail <= 0:
+                continue
             prim_img = next((im.image_url for im in sorted(p.images, key=lambda x: (not x.is_primary, x.display_order))), None)
             recommendations.append({
                 "id": p.id,
@@ -562,6 +600,8 @@ def ai_shopping_assistant(
                 "available_stock": avail,
                 "variant_id": pv.id if pv else None,
             })
+            if len(recommendations) >= 6:
+                break
 
     if recommendations:
         names = ", ".join(f"{r['name']} (₹{r['selling_price']:.0f}, {'In Stock' if r['in_stock'] else 'Out of Stock'})" for r in recommendations[:4])

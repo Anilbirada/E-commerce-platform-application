@@ -11,6 +11,7 @@ import {
 export type AdminTab =
   | "dashboard"
   | "analytics"
+  | "homepage_cms"
   | "trending"
   | "catalogue"
   | "products"
@@ -54,6 +55,7 @@ const NAV_GROUPS: NavGroup[] = [
   {
     label: "Homepage Management",
     items: [
+      { id: "homepage_cms", label: "Banners & Layout", icon: LayoutDashboard },
       { id: "trending", label: "Trending Products", icon: Flame },
     ],
   },

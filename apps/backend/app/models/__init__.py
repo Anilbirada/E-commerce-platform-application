@@ -97,3 +97,7 @@ from app.models.trending import (
     TrendingCuratedItem,
     ProductEngagementEvent,
 )
+from app.models.homepage import (
+    HomepageBanner,
+    HomepageSectionConfig,
+)
