@@ -869,3 +869,99 @@ def admin_quick_fix_stock_and_price(
         "available_stock": max(0, inv.quantity_on_hand - inv.quantity_reserved),
         "publication_status": prod.publication_status,
     }
+
+
+def apply_baseline_minimum_stock(db: Session, min_stock: int = 20, actor_user_id: Optional[int] = None, one_time: bool = False) -> Dict[str, int]:
+    """Raise all active product variants with stock < min_stock up to min_stock.
+    When one_time=True, executes only once per database (guarded by StockMovement reference_type)
+    so subsequent Admin stock edits (including setting 0) are never overwritten.
+    """
+    if one_time:
+        already = db.execute(
+            select(StockMovement.id).where(StockMovement.reference_type == "owner_min_stock_seed").limit(1)
+        ).first()
+        if already is not None:
+            return {"inserted": 0, "updated": 0, "skipped": 1}
+
+    loc = db.execute(select(StockLocation).order_by(StockLocation.id.asc())).scalars().first()
+    if not loc:
+        loc = StockLocation(code="MAIN-STORE", name="Yaranadahalli Main Store", is_default=True)
+        db.add(loc)
+        db.flush()
+
+    variants = db.execute(
+        select(ProductVariant)
+        .join(Product, Product.id == ProductVariant.product_id)
+        .where(Product.status == "active", ProductVariant.is_active == True)
+    ).scalars().all()
+    inv_rows = db.execute(select(Inventory).where(Inventory.location_id == loc.id)).scalars().all()
+    inv_by_vid = {inv.variant_id: inv for inv in inv_rows}
+
+    inserted = 0
+    updated = 0
+    for v in variants:
+        inv = inv_by_vid.get(v.id)
+        if inv is None:
+            inv = Inventory(
+                location_id=loc.id,
+                product_id=v.product_id,
+                variant_id=v.id,
+                quantity_on_hand=min_stock,
+                quantity_reserved=0,
+                reorder_level=5,
+            )
+            db.add(inv)
+            db.flush()
+            db.add(
+                StockMovement(
+                    inventory_id=inv.id,
+                    movement_type="adjustment",
+                    quantity_delta=min_stock,
+                    balance_after=min_stock,
+                    reference_type="owner_min_stock_seed",
+                    reference_id=str(v.product_id),
+                    note=f"Store owner baseline minimum stock ({min_stock} units)",
+                    actor_user_id=actor_user_id,
+                )
+            )
+            inserted += 1
+        elif inv.quantity_on_hand < min_stock:
+            delta = min_stock - inv.quantity_on_hand
+            inv.quantity_on_hand = min_stock
+            db.add(
+                StockMovement(
+                    inventory_id=inv.id,
+                    movement_type="adjustment",
+                    quantity_delta=delta,
+                    balance_after=min_stock,
+                    reference_type="owner_min_stock_seed",
+                    reference_id=str(v.product_id),
+                    note=f"Store owner baseline minimum stock raised to {min_stock} units",
+                    actor_user_id=actor_user_id,
+                )
+            )
+            updated += 1
+
+    if inserted or updated:
+        db.commit()
+        cache_invalidate_prefix("products:public:")
+        cache_invalidate_prefix("trending:")
+        cache_invalidate_prefix("homepage:")
+        cache_invalidate_prefix("bff:")
+    return {"inserted": inserted, "updated": updated, "skipped": 0}
+
+
+class BulkMinStockRequest(BaseModel):
+    min_stock: int = Field(default=20, ge=1, le=10000)
+
+
+@router.post("/admin/trending/bulk-set-min-stock")
+def admin_bulk_set_min_stock(
+    payload: BulkMinStockRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    res = apply_baseline_minimum_stock(db, min_stock=payload.min_stock, actor_user_id=admin.id, one_time=False)
+    record_audit_log(db, admin.id, "trending.bulk_set_min_stock", "inventory", "all", {**res, "min_stock": payload.min_stock}, request)
+    return {**res, "min_stock": payload.min_stock}

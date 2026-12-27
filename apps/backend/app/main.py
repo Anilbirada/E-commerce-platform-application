@@ -143,13 +143,17 @@ def _is_postgres_schema_ready() -> bool:
 
 
 def _prewarm_storefront_cache() -> None:
-    """Ensure composite indexes and warm public storefront caches in a background thread."""
+    """Ensure composite indexes, one-time owner baseline stock (20), and warm public storefront caches."""
     try:
         ensure_performance_indexes()
     except Exception as exc:
         logger.debug("Index ensure skipped: %s", exc)
     db = SessionLocal()
     try:
+        from app.api.v1.trending import apply_baseline_minimum_stock
+        res = apply_baseline_minimum_stock(db, min_stock=20, one_time=True)
+        if res.get("inserted") or res.get("updated"):
+            logger.info("Applied one-time owner baseline min stock (20): %s", res)
         catalogue.bff_storefront(db=db, current_user=None)
         catalogue.list_products(page=1, page_size=15, db=db, current_user=None)
     except Exception as exc:
