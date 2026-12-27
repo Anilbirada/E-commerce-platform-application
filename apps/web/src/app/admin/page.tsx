@@ -399,6 +399,13 @@ export default function AdminPortalPage() {
     onSuccess: () => qc.invalidateQueries({ queryKey: ["public-settings"] }),
   });
 
+  const { data: adminNotifBadge } = useQuery({
+    queryKey: ["admin-notifications", "unread", ""],
+    queryFn: () => apiFetch("/admin/notifications?filter_type=unread&limit=1"),
+    enabled: isAuthorizedAdmin,
+    refetchInterval: 20_000,
+  });
+
   if (!hydrated) {
     return (
       <div className="min-h-screen bg-[#F6F8FC] flex items-center justify-center p-6">
@@ -421,13 +428,6 @@ export default function AdminPortalPage() {
       </div>
     );
   }
-
-  const { data: adminNotifBadge } = useQuery({
-    queryKey: ["admin-notifications", "unread", ""],
-    queryFn: () => apiFetch("/admin/notifications?filter_type=unread&limit=1"),
-    enabled: Boolean(user?.is_staff && accessToken),
-    refetchInterval: 20_000,
-  });
 
   const now = new Date();
   const istHour = Number(
