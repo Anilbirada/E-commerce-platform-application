@@ -208,6 +208,11 @@ def cancel_order(order_id: int, payload: OrderCancelRequest, user: User = Depend
     order.order_status = "cancelled"
     db.add(OrderStatusHistory(order_id=order.id, status="cancelled", note=payload.reason, actor_user_id=user.id))
     db.commit()
+    try:
+        from app.core.notifications import trigger_order_status_notification
+        trigger_order_status_notification(db, order, "cancelled", note=payload.reason, notify_admin=True)
+    except Exception:
+        pass
     return {"message": "Order cancelled", "order_status": order.order_status}
 
 
@@ -248,6 +253,11 @@ def admin_update_order_status(
     db.add(OrderStatusHistory(order_id=order.id, status=payload.order_status, note=payload.note, actor_user_id=admin.id))
     record_audit_log(db, admin.id, "order.status_update", "order", str(order.id), payload.model_dump(), request)
     db.commit()
+    try:
+        from app.core.notifications import trigger_order_status_notification
+        trigger_order_status_notification(db, order, payload.order_status, note=payload.note)
+    except Exception:
+        pass
     return {"order_id": order.id, "order_status": order.order_status}
 
 
@@ -620,6 +630,13 @@ def admin_verify_upi_payment(
         {"decision": decision, "upi_reference": payment.upi_reference, "notes": payload.notes}, request
     )
     db.commit()
+    if order:
+        try:
+            from app.core.notifications import trigger_order_status_notification
+            ev = "payment_success" if decision == "approve" else "payment_failed"
+            trigger_order_status_notification(db, order, ev, note=payload.notes, notify_admin=True)
+        except Exception:
+            pass
     return {"payment_id": payment.id, "status": payment.status, "order_payment_status": order.payment_status if order else None}
 
 
@@ -685,4 +702,10 @@ def admin_process_refund(
 
     record_audit_log(db, admin.id, "refund.process", "refund", str(ref.id), {"decision": decision}, request)
     db.commit()
+    if order and decision == "process":
+        try:
+            from app.core.notifications import trigger_order_status_notification
+            trigger_order_status_notification(db, order, "refunded", note=f"Refund ₹{ref.amount} completed")
+        except Exception:
+            pass
     return {"id": ref.id, "status": ref.status, "provider_refund_id": ref.provider_refund_id}

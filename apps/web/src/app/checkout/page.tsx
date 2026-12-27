@@ -173,32 +173,81 @@ export default function CheckoutPage() {
 
   if (confirmedOrder) {
     const isPendingVerification = confirmedOrder.payment_status === "pending_verification";
+    const payLabel =
+      confirmedOrder.payment_status_label ||
+      (isPendingVerification
+        ? "Pending – UPI Verification Required"
+        : confirmedOrder.payment_method === "cod"
+          ? "Pending – Cash on Delivery"
+          : confirmedOrder.payment_status);
+    const snap = confirmedOrder.shipping_address || {};
+    const addrText =
+      confirmedOrder.fulfilment_type === "store_pickup"
+        ? "Physical Store Pickup — #108, Pillappa Building, Yaranadahalli, Karnataka – 560105"
+        : [snap.full_name, snap.line1, snap.locality, snap.city, snap.state, snap.pin_code].filter(Boolean).join(", ");
+    const orderDate = confirmedOrder.created_at
+      ? new Date(confirmedOrder.created_at).toLocaleString("en-IN")
+      : new Date().toLocaleString("en-IN");
+
     return (
-      <div className="max-w-xl mx-auto px-4 py-14">
-        <Card className="p-8 text-center space-y-4">
-          {isPendingVerification ? (
-            <Clock className="w-14 h-14 text-amber-500 mx-auto" />
-          ) : (
-            <CheckCircle2 className="w-14 h-14 text-brand-success mx-auto" />
-          )}
-          <h1 className="text-2xl font-bold text-brand-navy">
-            {isPendingVerification ? "Payment Submitted for Verification" : "Order Placed!"}
-          </h1>
-          <p className="text-sm text-brand-muted">
-            Order Number: <strong className="text-brand-navy">{confirmedOrder.order_number}</strong>
-          </p>
-          <p className="text-sm text-brand-muted">
-            Payable Amount: <strong>₹{Number(confirmedOrder.total_amount).toLocaleString("en-IN")}</strong> •{" "}
-            Order Status: <Badge tone={isPendingVerification ? "amber" : "green"}>{confirmedOrder.order_status}</Badge>
-          </p>
-          {isPendingVerification && (
-            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              Your UPI reference (<strong>{confirmedOrder.upi_reference}</strong>) has been recorded. Your order will be confirmed once the store verifies the payment against bank/merchant records.
+      <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+        <Card className="w-full max-w-xl p-6 sm:p-8 space-y-5 shadow-2xl border-2 border-emerald-200 bg-white">
+          <div className="text-center space-y-2">
+            {isPendingVerification ? (
+              <Clock className="w-14 h-14 text-amber-500 mx-auto" />
+            ) : (
+              <CheckCircle2 className="w-14 h-14 text-emerald-600 mx-auto" />
+            )}
+            <h1 className="text-xl sm:text-2xl font-extrabold text-[#102A56]">
+              {isPendingVerification
+                ? "Payment Submitted for Verification"
+                : "🎉 Your order has been placed successfully!"}
+            </h1>
+            <p className="text-xs text-slate-500">
+              Order ID: <strong className="text-[#2563EB] font-mono">{confirmedOrder.order_number}</strong> · {orderDate}
+            </p>
+          </div>
+
+          {confirmedOrder.items && confirmedOrder.items.length > 0 && (
+            <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 bg-slate-50/60 text-xs">
+              {confirmedOrder.items.map((it: any, idx: number) => (
+                <div key={idx} className="px-3.5 py-2.5 flex items-center justify-between gap-2">
+                  <span className="font-semibold text-[#102A56]">{it.product_name} × {it.quantity}</span>
+                  <span className="font-bold text-[#102A56]">₹{Number(it.line_total).toLocaleString("en-IN")}</span>
+                </div>
+              ))}
             </div>
           )}
-          <div className="pt-4 flex justify-center gap-3">
-            <Link href="/account"><Button>Track My Order</Button></Link>
-            <Link href="/products"><Button variant="outline">Continue Shopping</Button></Link>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs bg-blue-50/60 border border-blue-100 rounded-xl p-3.5">
+            <div>
+              <div className="text-slate-500">Total Order Amount</div>
+              <div className="text-lg font-extrabold text-[#102A56]">₹{Number(confirmedOrder.total_amount).toLocaleString("en-IN")}</div>
+            </div>
+            <div>
+              <div className="text-slate-500">Payment Status</div>
+              <div className="mt-0.5"><Badge tone={isPendingVerification ? "amber" : "green"}>{payLabel}</Badge></div>
+            </div>
+            <div className="sm:col-span-2">
+              <div className="text-slate-500">Delivery Address / Fulfilment</div>
+              <div className="font-semibold text-[#102A56] mt-0.5">{addrText || "Confirmed on your order"}</div>
+              <div className="text-[11px] text-emerald-700 font-semibold mt-1">
+                {confirmedOrder.fulfilment_type === "store_pickup"
+                  ? "Expected Ready Time: Same Day at Yaranadahalli Store"
+                  : "Expected Delivery: 1–2 business days across Bengaluru"}
+              </div>
+            </div>
+          </div>
+
+          {isPendingVerification && (
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+              Your UPI reference (<strong>{confirmedOrder.upi_reference}</strong>) has been recorded. Your order will be confirmed once the store verifies the payment against merchant records.
+            </div>
+          )}
+
+          <div className="pt-2 flex flex-col sm:flex-row justify-center gap-3">
+            <Link href="/account?tab=orders" className="flex-1"><Button className="w-full">View My Order</Button></Link>
+            <Link href="/products" className="flex-1"><Button variant="outline" className="w-full">Continue Shopping</Button></Link>
           </div>
         </Card>
       </div>

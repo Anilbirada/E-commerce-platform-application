@@ -27,6 +27,7 @@ from app.api.v1 import (
     enterprise_admin,
     health,
     inventory,
+    notifications as notifications_router,
     orders_payments,
     printing,
     settings as settings_router,
@@ -237,6 +238,7 @@ app.include_router(customers.router, prefix=prefix)
 app.include_router(catalogue.router, prefix=prefix)
 app.include_router(catalogue_manager.router, prefix=prefix)
 app.include_router(inventory.router, prefix=prefix)
+app.include_router(notifications_router.router, prefix=prefix)
 app.include_router(cart_checkout.router, prefix=prefix)
 app.include_router(orders_payments.router, prefix=prefix)
 app.include_router(printing.router, prefix=prefix)

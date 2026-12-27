@@ -51,6 +51,19 @@ class Settings(BaseSettings):
     AI_BASE_URL: str = ""
     AI_MODEL: str = "gpt-4o-mini"
 
+    # Notification Providers (configured strictly via environment variables)
+    STOREFRONT_URL: str = "https://adhya-fancy-and-general-store.vercel.app"
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USER: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = "Adhyafancygeneralstore@gmail.com"
+    SMTP_USE_TLS: bool = True
+    WHATSAPP_API_URL: str = ""
+    WHATSAPP_API_TOKEN: str = ""
+    SMS_API_URL: str = ""
+    SMS_API_KEY: str = ""
+
     @property
     def normalized_database_url(self) -> str:
         url = (self.DATABASE_URL or "").strip()

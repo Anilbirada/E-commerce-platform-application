@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BarChart3, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle, Search } from "lucide-react";
+import { BarChart3, Bell, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle, Search } from "lucide-react";
 import { apiFetch, API_BASE } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
@@ -27,6 +27,7 @@ import {
 import { StoreSettingsManager } from "@/components/admin/StoreSettingsManager";
 import { AdminAiAssistantWidget } from "@/components/admin/AdminAiAssistantWidget";
 import { AiPricingProfitManager } from "@/components/admin/AiPricingProfitManager";
+import { AdminLiveNotificationPopup, AdminNotificationsDashboard } from "@/components/admin/AdminNotificationsCenter";
 
 export default function AdminPortalPage() {
   const router = useRouter();
@@ -390,6 +391,13 @@ export default function AdminPortalPage() {
     );
   }
 
+  const { data: adminNotifBadge } = useQuery({
+    queryKey: ["admin-notifications", "unread", ""],
+    queryFn: () => apiFetch("/admin/notifications?filter_type=unread&limit=1"),
+    enabled: Boolean(user?.is_staff && accessToken),
+    refetchInterval: 20_000,
+  });
+
   const now = new Date();
   const istHour = Number(
     new Intl.DateTimeFormat("en-IN", {
@@ -408,7 +416,11 @@ export default function AdminPortalPage() {
 
   return (
     <div className="min-h-screen bg-[#F6F8FC] flex">
-      <AdminSidebar activeTab={tab} onSelectTab={setTab} />
+      <AdminSidebar
+        activeTab={tab}
+        onSelectTab={setTab}
+        unreadNotifications={adminNotifBadge?.unread_count || 0}
+      />
 
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="sticky top-0 z-20 bg-white/95 backdrop-blur border-b border-slate-200/80 px-4 sm:px-8 py-4 flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -421,6 +433,19 @@ export default function AdminPortalPage() {
             </p>
           </div>
           <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setTab("notifications")}
+              aria-label="Open Order Notifications"
+              className="relative p-2.5 rounded-xl border border-slate-200 bg-white hover:bg-blue-50 text-[#102A56] transition-colors"
+            >
+              <Bell className="w-4 h-4" />
+              {(adminNotifBadge?.unread_count || 0) > 0 && (
+                <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.5 rounded-full bg-rose-600 text-white text-[10px] font-extrabold">
+                  {adminNotifBadge.unread_count > 99 ? "99+" : adminNotifBadge.unread_count}
+                </span>
+              )}
+            </button>
             <div className="relative">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
@@ -905,8 +930,10 @@ export default function AdminPortalPage() {
       )}
 
       {tab === "settings" && <StoreSettingsManager pubSettings={pubSettings} />}
+      {tab === "notifications" && <AdminNotificationsDashboard onOpenOrders={() => setTab("orders")} />}
         </main>
       </div>
+      <AdminLiveNotificationPopup onOpenOrders={() => setTab("orders")} />
       <AdminAiAssistantWidget />
     </div>
   );

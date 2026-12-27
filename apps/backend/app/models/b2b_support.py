@@ -57,12 +57,23 @@ class Notification(Base):
     __tablename__ = "notifications"
 
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+    user_id: Mapped[Optional[int]] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), nullable=True, index=True)
+    recipient_type: Mapped[str] = mapped_column(String(24), default="customer", nullable=False, index=True)  # customer | admin
+    recipient_address: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    order_id: Mapped[Optional[int]] = mapped_column(ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True)
+    order_number: Mapped[Optional[str]] = mapped_column(String(64), nullable=True, index=True)
+    notification_type: Mapped[str] = mapped_column(String(48), default="general", nullable=False, index=True)
     title: Mapped[str] = mapped_column(String(200), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
-    channel: Mapped[str] = mapped_column(String(32), default="in_app", nullable=False)
-    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)
+    channel: Mapped[str] = mapped_column(String(32), default="in_app", nullable=False, index=True)  # in_app | email | whatsapp | sms | browser
+    is_read: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, index=True)
+    delivery_status: Mapped[str] = mapped_column(String(32), default="delivered", nullable=False, index=True)  # delivered | sent | pending | failed | skipped_unconfigured
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(160), unique=True, nullable=True, index=True)
+    metadata_json: Mapped[Optional[dict]] = mapped_column(JSON, nullable=True)
+    sent_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    retry_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    error_message: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False, index=True)
 
 
 class SupportTicket(Base, TimestampMixin):

@@ -5,7 +5,7 @@ import {
   LayoutDashboard, BarChart3, Package, Layers, Tag, IndianRupee, Boxes,
   ShoppingBag, Users, Briefcase, Printer, Gift, CreditCard, FileText,
   RotateCcw, Truck, Ticket, Factory, Shield, Settings, Activity, HeartPulse,
-  ChevronDown, ChevronRight, Menu, X, FileSpreadsheet
+  ChevronDown, ChevronRight, Menu, X, FileSpreadsheet, Bell
 } from "lucide-react";
 
 export type AdminTab =
@@ -19,6 +19,7 @@ export type AdminTab =
   | "pricing"
   | "inventory"
   | "orders"
+  | "notifications"
   | "invoices"
   | "payments"
   | "refunds"
@@ -65,6 +66,7 @@ const NAV_GROUPS: NavGroup[] = [
     label: "Sales & Finance",
     items: [
       { id: "orders", label: "Orders & Item Status", icon: ShoppingBag },
+      { id: "notifications", label: "Order Notifications", icon: Bell },
       { id: "invoices", label: "Invoices & Credit Notes", icon: FileText },
       { id: "payments", label: "Payments & UPI", icon: CreditCard },
       { id: "refunds", label: "Refunds & Returns", icon: RotateCcw },
@@ -96,9 +98,11 @@ const NAV_GROUPS: NavGroup[] = [
 export function AdminSidebar({
   activeTab,
   onSelectTab,
+  unreadNotifications = 0,
 }: {
   activeTab: AdminTab;
   onSelectTab: (tab: AdminTab) => void;
+  unreadNotifications?: number;
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -178,7 +182,12 @@ export function AdminSidebar({
                         }`}
                       >
                         <Icon className="w-4 h-4 shrink-0" />
-                        {!collapsed && <span className="truncate">{item.label}</span>}
+                        {!collapsed && <span className="truncate flex-1 text-left">{item.label}</span>}
+                        {!collapsed && item.id === "notifications" && unreadNotifications > 0 && (
+                          <span className="px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-extrabold">
+                            {unreadNotifications > 99 ? "99+" : unreadNotifications}
+                          </span>
+                        )}
                       </button>
                     );
                   })}

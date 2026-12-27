@@ -584,11 +584,37 @@ def place_order(
     ))
 
     db.commit()
+
+    # Trigger real-time Customer & Admin notifications (in-app + SSE + Email) after order is safely committed
+    try:
+        from app.core.notifications import format_payment_status_label, trigger_order_placed_notifications
+        db.refresh(order)
+        trigger_order_placed_notifications(db, order, user)
+        pay_label = format_payment_status_label(order)
+    except Exception:
+        pay_label = "Pending – Cash on Delivery" if order.payment_method == "cod" else "Pending"
+
     return {
         "order_id": order.id,
         "order_number": order.order_number,
         "total_amount": float(order.total_amount),
+        "subtotal": float(order.subtotal),
+        "delivery_charge": float(order.delivery_charge),
         "order_status": order.order_status,
         "payment_status": order.payment_status,
+        "payment_status_label": pay_label,
+        "payment_method": order.payment_method,
         "fulfilment_type": order.fulfilment_type,
+        "created_at": order.created_at.isoformat() if order.created_at else None,
+        "shipping_address": order.shipping_address_snapshot or {},
+        "items": [
+            {
+                "product_name": it.product_name,
+                "sku": it.sku,
+                "quantity": it.quantity,
+                "unit_price": float(it.unit_price),
+                "line_total": float(it.line_total),
+            }
+            for it in order_items_to_create
+        ],
     }

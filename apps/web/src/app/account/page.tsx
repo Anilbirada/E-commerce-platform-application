@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
+  Bell,
   BriefcaseBusiness,
   Check,
   CheckCircle2,
@@ -72,6 +73,7 @@ const CANCELLATION_REASONS = [
 
 const accountTiles = [
   { title: "Your Orders", description: "Track, cancel, or review past orders", icon: Package, tab: "orders", color: "text-blue-600 bg-blue-50" },
+  { title: "Order Notifications", description: "Order confirmations & live status updates", icon: Bell, tab: "notifications", color: "text-purple-600 bg-purple-50" },
   { title: "Saved Wishlist", description: "View & move saved items to cart", icon: Heart, tab: "wishlist", color: "text-rose-500 bg-rose-50" },
   { title: "Your Addresses", description: "Manage delivery addresses & PIN codes", icon: MapPin, tab: "addresses", color: "text-amber-600 bg-amber-50" },
   { title: "Login & Security", description: "View profile details & credentials", icon: LockKeyhole, tab: "profile", color: "text-slate-700 bg-slate-100" },
@@ -95,6 +97,26 @@ function AccountContent() {
     queryKey: ["my-support-tickets"],
     queryFn: () => apiFetch("/support/tickets"),
     enabled: Boolean(user && accessToken && activeTab === "contact"),
+  });
+
+  const { data: myNotifsData, refetch: refetchMyNotifs } = useQuery({
+    queryKey: ["my-notifications"],
+    queryFn: () => apiFetch("/notifications/me?limit=50"),
+    enabled: Boolean(user && accessToken),
+    refetchInterval: 30_000,
+  });
+
+  const markMyNotifRead = useMutation({
+    mutationFn: (id: number) => apiFetch(`/notifications/${id}/read`, { method: "PATCH" }),
+    onSuccess: () => refetchMyNotifs(),
+  });
+
+  const markAllMyNotifsRead = useMutation({
+    mutationFn: () => apiFetch("/notifications/read-all", { method: "POST" }),
+    onSuccess: () => {
+      showToast("All notifications marked as read", "success");
+      refetchMyNotifs();
+    },
   });
 
   const createTicket = useMutation({
@@ -636,6 +658,67 @@ function AccountContent() {
         </>
       )}
 
+      {activeTab === "notifications" && (
+        <Card className="p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-brand-navy flex items-center gap-2">
+                <Bell className="w-5 h-5 text-brand-primary" /> Order Notifications
+                {(myNotifsData?.unread_count || 0) > 0 && (
+                  <Badge tone="blue">{myNotifsData.unread_count} Unread</Badge>
+                )}
+              </h2>
+              <p className="text-xs text-brand-muted">Order confirmations, payment updates, dispatch &amp; delivery alerts</p>
+            </div>
+            {(myNotifsData?.unread_count || 0) > 0 && (
+              <Button size="sm" variant="outline" onClick={() => markAllMyNotifsRead.mutate()}>
+                <Check className="w-3.5 h-3.5" /> Mark All Read
+              </Button>
+            )}
+          </div>
+          {(myNotifsData?.notifications || []).length === 0 ? (
+            <EmptyState
+              title="No notifications yet"
+              description="When you place an order or its status changes, updates will appear here."
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {(myNotifsData?.notifications || []).map((n: any) => (
+                <div
+                  key={n.id}
+                  className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    !n.is_read ? "bg-blue-50/50 border-blue-200" : "bg-white border-slate-200"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-brand-navy">{n.title}</span>
+                      {!n.is_read && <Badge tone="amber">New</Badge>}
+                    </div>
+                    <p className="text-xs text-brand-muted leading-relaxed">{n.message}</p>
+                    <div className="text-[11px] text-slate-400">
+                      {n.created_at ? new Date(n.created_at).toLocaleString("en-IN") : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {n.order_id && (
+                      <Link href="/account?tab=orders">
+                        <Button size="sm" variant="outline">View Order</Button>
+                      </Link>
+                    )}
+                    {!n.is_read && (
+                      <Button size="sm" variant="outline" onClick={() => markMyNotifRead.mutate(n.id)}>
+                        <Check className="w-3.5 h-3.5" /> Read
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
+      )}
+
       {activeTab === "contact" && (
         <>
           <h1 className="mb-6 text-3xl font-bold text-slate-900">Contact Support</h1>
@@ -875,6 +958,67 @@ function AccountContent() {
             ))}
           </div>
         </>
+      )}
+
+      {activeTab === "notifications" && (
+        <Card className="p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-lg font-bold text-brand-navy flex items-center gap-2">
+                <Bell className="w-5 h-5 text-brand-primary" /> Order Notifications
+                {(myNotifsData?.unread_count || 0) > 0 && (
+                  <Badge tone="blue">{myNotifsData.unread_count} Unread</Badge>
+                )}
+              </h2>
+              <p className="text-xs text-brand-muted">Order confirmations, payment updates, dispatch &amp; delivery alerts</p>
+            </div>
+            {(myNotifsData?.unread_count || 0) > 0 && (
+              <Button size="sm" variant="outline" onClick={() => markAllMyNotifsRead.mutate()}>
+                <Check className="w-3.5 h-3.5" /> Mark All Read
+              </Button>
+            )}
+          </div>
+          {(myNotifsData?.notifications || []).length === 0 ? (
+            <EmptyState
+              title="No notifications yet"
+              description="When you place an order or its status changes, updates will appear here."
+            />
+          ) : (
+            <div className="space-y-2.5">
+              {(myNotifsData?.notifications || []).map((n: any) => (
+                <div
+                  key={n.id}
+                  className={`p-4 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                    !n.is_read ? "bg-blue-50/50 border-blue-200" : "bg-white border-slate-200"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-sm text-brand-navy">{n.title}</span>
+                      {!n.is_read && <Badge tone="amber">New</Badge>}
+                    </div>
+                    <p className="text-xs text-brand-muted leading-relaxed">{n.message}</p>
+                    <div className="text-[11px] text-slate-400">
+                      {n.created_at ? new Date(n.created_at).toLocaleString("en-IN") : ""}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {n.order_id && (
+                      <Link href="/account?tab=orders">
+                        <Button size="sm" variant="outline">View Order</Button>
+                      </Link>
+                    )}
+                    {!n.is_read && (
+                      <Button size="sm" variant="outline" onClick={() => markMyNotifRead.mutate(n.id)}>
+                        <Check className="w-3.5 h-3.5" /> Read
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </Card>
       )}
 
       {activeTab === "contact" && (
