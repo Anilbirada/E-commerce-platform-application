@@ -137,6 +137,10 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
   const featured = bff?.featured || [];
   const deals = bff?.deals || [];
   const trending = bff?.trending || [];
+  const liveProductCount = (bff?.categories || []).reduce(
+    (sum: number, c: any) => sum + Number(c.product_count || 0),
+    0
+  );
   const slide = HERO_SLIDES[slideIdx];
   const showSkeletons = isLoading && !bff;
 
@@ -167,7 +171,7 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
                   href="/products"
                   className="inline-flex items-center gap-2 px-5 py-3 rounded-xl bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition"
                 >
-                  Browse All 324+ Products
+                  {liveProductCount > 0 ? `Browse All ${liveProductCount} Products` : "Browse All Products"}
                 </Link>
               </div>
             </div>

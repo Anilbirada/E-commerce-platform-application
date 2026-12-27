@@ -225,17 +225,88 @@ class AdminOrderStatusUpdate(BaseModel):
 
 @router.get("/admin/orders")
 def admin_list_orders(
+    q: Optional[str] = None,
     status_filter: Optional[str] = None,
-    limit: int = 50,
-    offset: int = 0,
+    payment_status: Optional[str] = None,
+    date_from: Optional[str] = None,
+    date_to: Optional[str] = None,
+    locality: Optional[str] = None,
+    sort: str = "latest",
+    page: int = 1,
+    page_size: int = 25,
+    limit: Optional[int] = None,
+    offset: Optional[int] = None,
     db: Session = Depends(get_db),
     _: User = Depends(require_permissions("orders:manage")),
 ):
-    stmt = select(Order).options(selectinload(Order.items), selectinload(Order.status_history)).order_by(Order.id.desc())
+    from sqlalchemy import func, or_
+
+    stmt = select(Order).options(selectinload(Order.items), selectinload(Order.status_history))
     if status_filter:
         stmt = stmt.where(Order.order_status == status_filter)
-    orders = db.execute(stmt.offset(offset).limit(min(limit, 200))).scalars().all()
-    return {"orders": _serialize_orders_batch(orders, db)}
+    if payment_status:
+        stmt = stmt.where(Order.payment_status == payment_status)
+    if date_from:
+        try:
+            dt_from = datetime.fromisoformat(date_from)
+            stmt = stmt.where(Order.created_at >= dt_from)
+        except ValueError:
+            pass
+    if date_to:
+        try:
+            dt_to = datetime.fromisoformat(date_to) + timedelta(days=1)
+            stmt = stmt.where(Order.created_at < dt_to)
+        except ValueError:
+            pass
+
+    stmt = stmt.order_by(Order.id.asc() if sort == "oldest" else Order.id.desc())
+    all_orders = db.execute(stmt).scalars().all()
+
+    # Apply text & locality filters cleanly across order_number, customer name/mobile, product names & shipping snapshot
+    q_low = (q or "").strip().lower()
+    loc_low = (locality or "").strip().lower()
+    if q_low or loc_low:
+        user_ids = {o.user_id for o in all_orders if o.user_id}
+        umap = {u.id: u for u in db.execute(select(User).where(User.id.in_(user_ids))).scalars().all()} if user_ids else {}
+        filtered = []
+        for o in all_orders:
+            snap = o.shipping_address_snapshot or {}
+            u = umap.get(o.user_id)
+            if q_low:
+                haystack = " ".join(filter(None, [
+                    o.order_number,
+                    u.full_name if u else None,
+                    u.mobile if u else None,
+                    o.guest_phone,
+                    o.guest_email,
+                    str(snap.get("full_name", "")),
+                    str(snap.get("phone", "")),
+                    " ".join(it.product_name for it in (o.items or [])),
+                ])).lower()
+                if q_low not in haystack:
+                    continue
+            if loc_low:
+                loc_str = " ".join(filter(None, [
+                    str(snap.get("locality", "")),
+                    str(snap.get("zone_name", "")),
+                    str(snap.get("city", "")),
+                    str(snap.get("pin_code", "")),
+                ])).lower()
+                if loc_low not in loc_str:
+                    continue
+            filtered.append(o)
+        all_orders = filtered
+
+    total = len(all_orders)
+    eff_limit = min(limit if limit is not None else page_size, 200)
+    eff_offset = offset if offset is not None else max(0, (page - 1) * eff_limit)
+    paged = all_orders[eff_offset : eff_offset + eff_limit]
+    return {
+        "orders": _serialize_orders_batch(paged, db),
+        "total": total,
+        "page": page,
+        "page_size": eff_limit,
+    }
 
 
 @router.patch("/admin/orders/{order_id}/status")

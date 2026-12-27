@@ -26,6 +26,7 @@ class CartItem(Base, TimestampMixin):
     product_id: Mapped[int] = mapped_column(ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
     variant_id: Mapped[int] = mapped_column(ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=False)
     quantity: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    added_unit_price: Mapped[Optional[Decimal]] = mapped_column(Numeric(12, 2), nullable=True)
     saved_for_later: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 
     cart: Mapped["Cart"] = relationship(back_populates="items")

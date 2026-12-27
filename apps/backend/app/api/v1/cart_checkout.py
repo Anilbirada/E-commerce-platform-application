@@ -65,6 +65,7 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
 
     active_items = []
     saved_items = []
+    price_changes = []
     subtotal = Decimal("0.00")
     tax_total = Decimal("0.00")
 
@@ -76,6 +77,17 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
         unit_price = var.selling_price
         if is_approved_b2b and var.wholesale_price and ci.quantity >= prod.wholesale_min_qty:
             unit_price = var.wholesale_price
+
+        prev_price = ci.added_unit_price
+        price_changed = bool(prev_price is not None and prev_price != unit_price)
+        if price_changed and not ci.saved_for_later:
+            price_changes.append({
+                "cart_item_id": ci.id,
+                "product_id": prod.id,
+                "product_name": prod.name,
+                "previous_unit_price": float(prev_price),
+                "current_unit_price": float(unit_price),
+            })
 
         line_sub = unit_price * ci.quantity
         line_tax = (line_sub * prod.gst_rate / Decimal("100.00")).quantize(Decimal("0.01"))
@@ -90,6 +102,8 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
             "image_url": prod.images[0].image_url if prod.images else None,
             "quantity": ci.quantity,
             "unit_price": float(unit_price),
+            "previous_unit_price": float(prev_price) if prev_price is not None else float(unit_price),
+            "price_changed": price_changed,
             "gst_rate": float(prod.gst_rate),
             "tax_amount": float(line_tax),
             "line_total": float(line_sub),
@@ -149,6 +163,8 @@ def _calculate_cart_totals(db: Session, cart: Cart, user: Optional[User], pin_co
         "guest_token": cart.guest_token,
         "items": active_items,
         "saved_for_later": saved_items,
+        "price_changes": price_changes,
+        "has_price_changes": len(price_changes) > 0,
         "coupon": coupon_info,
         "subtotal": float(subtotal),
         "discount_amount": float(discount),
@@ -189,6 +205,22 @@ def get_cart(
     return _calculate_cart_totals(db, cart, user)
 
 
+@router.post("/cart/acknowledge-price-changes")
+def acknowledge_cart_price_changes(
+    x_guest_token: Optional[str] = Header(default=None),
+    user: Optional[User] = Depends(get_current_user_optional),
+    db: Session = Depends(get_db),
+):
+    cart = _get_or_create_cart(db, user, x_guest_token)
+    for ci in cart.items:
+        var = db.get(ProductVariant, ci.variant_id)
+        if var:
+            ci.added_unit_price = var.selling_price
+    db.commit()
+    db.refresh(cart)
+    return _calculate_cart_totals(db, cart, user)
+
+
 @router.post("/cart/items")
 def add_to_cart(
     payload: CartItemAdd,
@@ -197,14 +229,25 @@ def add_to_cart(
     db: Session = Depends(get_db),
 ):
     prod = db.get(Product, payload.product_id)
-    if not prod or prod.status != "active":
-        raise HTTPException(status_code=404, detail="Product not found.")
+    if not prod or prod.status != "active" or prod.publication_status != "published":
+        raise HTTPException(status_code=404, detail="Product not found or not available for purchase.")
     variant_id = payload.variant_id
     if not variant_id:
         var = db.execute(select(ProductVariant).where(ProductVariant.product_id == prod.id, ProductVariant.is_active == True)).scalar_one_or_none()
         if not var:
             raise HTTPException(status_code=400, detail="No active variant found.")
         variant_id = var.id
+    else:
+        var = db.get(ProductVariant, variant_id)
+        if not var:
+            raise HTTPException(status_code=404, detail="Variant not found.")
+
+    # BUG-001: Never allow purchasing unpriced products (selling_price <= 0)
+    if (var.selling_price is None or var.selling_price <= 0) or (prod.selling_price is None or prod.selling_price <= 0):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"'{prod.name}' does not have a verified selling price yet and cannot be added to cart.",
+        )
 
     cart = _get_or_create_cart(db, user, x_guest_token)
     existing = db.execute(
@@ -212,7 +255,7 @@ def add_to_cart(
     ).scalar_one_or_none()
     requested_qty = (existing.quantity if existing else 0) + payload.quantity
 
-    # Enforce stock availability when a tracked inventory record exists (BUG-018)
+    # Enforce stock availability when a tracked inventory record exists (BUG-001 & BUG-018)
     if prod.track_inventory:
         inv = db.execute(
             select(Inventory).where(Inventory.variant_id == variant_id)
@@ -225,8 +268,9 @@ def add_to_cart(
 
     if existing:
         existing.quantity = requested_qty
+        existing.added_unit_price = var.selling_price
     else:
-        db.add(CartItem(cart_id=cart.id, product_id=prod.id, variant_id=variant_id, quantity=payload.quantity))
+        db.add(CartItem(cart_id=cart.id, product_id=prod.id, variant_id=variant_id, quantity=payload.quantity, added_unit_price=var.selling_price))
     db.commit()
     db.refresh(cart)
     return _calculate_cart_totals(db, cart, user)

@@ -87,8 +87,57 @@ function AccountContent() {
   const searchParams = useSearchParams();
   const qc = useQueryClient();
   const { showToast } = useToast();
-  const { user, accessToken, clearSession } = useAuthStore();
+  const { user, accessToken, refreshToken, setSession, clearSession } = useAuthStore();
   const activeTab = searchParams.get("tab") || "overview";
+
+  const [profileName, setProfileName] = useState(user?.full_name || "");
+  const [profileEmail, setProfileEmail] = useState(user?.email || "");
+  const [profileMobile, setProfileMobile] = useState(user?.mobile || "");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+
+  const updateProfile = useMutation({
+    mutationFn: () =>
+      apiFetch("/customers/profile", {
+        method: "PATCH",
+        body: JSON.stringify({
+          full_name: profileName.trim(),
+          email: profileEmail.trim() || null,
+          mobile: profileMobile.trim() || null,
+        }),
+      }),
+    onSuccess: (data: any) => {
+      if (user && accessToken && refreshToken) {
+        setSession(accessToken, refreshToken, {
+          ...user,
+          full_name: data.full_name ?? profileName.trim(),
+          email: data.email ?? (profileEmail.trim() || null),
+          mobile: data.mobile ?? (profileMobile.trim() || null),
+        });
+      }
+      showToast("Profile updated successfully.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Failed to update profile", "error"),
+  });
+
+  const changePassword = useMutation({
+    mutationFn: () =>
+      apiFetch("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: currentPassword,
+          new_password: newPassword,
+        }),
+      }),
+    onSuccess: (data: any) => {
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+      showToast(data?.message || "Password changed successfully.", "success");
+    },
+    onError: (err: any) => showToast(err.message || "Failed to change password", "error"),
+  });
 
   const [ticketSubject, setTicketSubject] = useState("");
   const [ticketMessage, setTicketMessage] = useState("");
@@ -642,20 +691,124 @@ function AccountContent() {
       )}
 
       {activeTab === "profile" && (
-        <>
-          <h1 className="mb-6 text-3xl font-bold text-slate-900">Login &amp; Security</h1>
-          <Card className="divide-y divide-slate-200 p-5 sm:p-6">
-            <div className="flex flex-wrap justify-between gap-2 py-4 first:pt-0">
-              <span className="font-medium text-slate-700">Name</span><span className="text-slate-900 font-semibold">{user.full_name}</span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 py-4">
-              <span className="font-medium text-slate-700">Email</span><span className="text-slate-900 font-semibold">{user.email || "Not provided"}</span>
-            </div>
-            <div className="flex flex-wrap justify-between gap-2 py-4 last:pb-0">
-              <span className="font-medium text-slate-700">Mobile number</span><span className="text-slate-900 font-semibold">{user.mobile || "Not provided"}</span>
-            </div>
+        <div className="space-y-6">
+          <div>
+            <h1 className="text-3xl font-bold text-slate-900">Login &amp; Security</h1>
+            <p className="mt-1 text-sm text-slate-600">
+              Update your personal details or change your account password.
+            </p>
+          </div>
+
+          <Card className="p-5 sm:p-6 space-y-4">
+            <h2 className="text-lg font-bold text-brand-navy">Profile Details</h2>
+            <form
+              className="grid grid-cols-1 sm:grid-cols-2 gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!profileName.trim()) {
+                  showToast("Full name is required.", "error");
+                  return;
+                }
+                updateProfile.mutate();
+              }}
+            >
+              <label className="text-sm font-medium text-slate-700 sm:col-span-2">
+                Full Name
+                <input
+                  required
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Email Address
+                <input
+                  type="email"
+                  value={profileEmail}
+                  onChange={(e) => setProfileEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Mobile Number
+                <input
+                  type="tel"
+                  value={profileMobile}
+                  onChange={(e) => setProfileMobile(e.target.value)}
+                  placeholder="10-digit mobile number"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <div className="sm:col-span-2 flex items-center gap-3 pt-1">
+                <Button type="submit" disabled={updateProfile.isPending}>
+                  {updateProfile.isPending ? "Saving..." : "Save Profile Changes"}
+                </Button>
+              </div>
+            </form>
           </Card>
-        </>
+
+          <Card className="p-5 sm:p-6 space-y-4">
+            <h2 className="text-lg font-bold text-brand-navy">Change Password</h2>
+            <form
+              className="grid grid-cols-1 sm:grid-cols-3 gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (newPassword.length < 8) {
+                  showToast("New password must be at least 8 characters.", "error");
+                  return;
+                }
+                if (newPassword !== confirmPassword) {
+                  showToast("New password and confirm password do not match.", "error");
+                  return;
+                }
+                changePassword.mutate();
+              }}
+            >
+              <label className="text-sm font-medium text-slate-700">
+                Current Password
+                <input
+                  required
+                  type="password"
+                  value={currentPassword}
+                  onChange={(e) => setCurrentPassword(e.target.value)}
+                  autoComplete="current-password"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                New Password (min 8 chars)
+                <input
+                  required
+                  minLength={8}
+                  type="password"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  autoComplete="new-password"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <label className="text-sm font-medium text-slate-700">
+                Confirm New Password
+                <input
+                  required
+                  minLength={8}
+                  type="password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  autoComplete="new-password"
+                  className="mt-1.5 w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-normal"
+                />
+              </label>
+              <div className="sm:col-span-3 flex items-center gap-3 pt-1">
+                <Button type="submit" disabled={changePassword.isPending}>
+                  {changePassword.isPending ? "Updating Password..." : "Update Password"}
+                </Button>
+              </div>
+            </form>
+          </Card>
+        </div>
       )}
 
       {activeTab === "notifications" && (

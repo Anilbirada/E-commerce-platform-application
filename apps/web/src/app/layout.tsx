@@ -4,9 +4,7 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { RsrChatbotWidget } from "@/components/RsrChatbotWidget";
-import { AiAssistantWidget } from "@/components/AiAssistantWidget";
-import { FloatingWhatsAppButton } from "@/components/FloatingWhatsAppButton";
+import { FloatingSupportDock } from "@/components/FloatingSupportDock";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -65,9 +63,7 @@ export default function RootLayout({
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />
-          <RsrChatbotWidget />
-          <AiAssistantWidget />
-          <FloatingWhatsAppButton />
+          <FloatingSupportDock />
         </Providers>
       </body>
     </html>

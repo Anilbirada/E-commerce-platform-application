@@ -131,14 +131,14 @@ export function Navbar() {
         </div>
 
         {/* Main Header */}
-        <div className="max-w-[1440px] mx-auto px-4 py-3 flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 md:gap-5">
+        <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex flex-wrap md:flex-nowrap items-center justify-between gap-2.5 md:gap-5">
           {/* LEFT: Mobile/Tablet Menu Button + Logo */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
               onClick={() => setDrawerOpen(true)}
               aria-label="Open navigation menu"
-              className="lg:hidden flex items-center justify-center w-10 h-10 rounded-xl border border-slate-200 text-brand-navy hover:bg-slate-100 transition-colors"
+              className="lg:hidden flex items-center justify-center min-w-[44px] min-h-[44px] rounded-xl border border-slate-200 text-brand-navy hover:bg-slate-100 transition-colors"
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -149,7 +149,7 @@ export function Navbar() {
                 width={1152}
                 height={768}
                 priority
-                className="h-14 w-[84px] object-contain transition-transform group-hover:scale-105 sm:h-[76px] sm:w-[114px]"
+                className="h-12 w-[72px] object-contain transition-transform group-hover:scale-105 sm:h-[72px] sm:w-[108px]"
               />
             </Link>
           </div>
@@ -170,7 +170,7 @@ export function Navbar() {
             </div>
           </button>
 
-          <div ref={searchRef} className="order-last w-full sm:order-none sm:w-auto sm:flex-1 relative">
+          <div ref={searchRef} className="order-last w-full md:order-none md:w-auto md:flex-1 relative">
             <form onSubmit={handleSearch} className="flex items-center relative">
               <input
                 type="search"
@@ -246,12 +246,13 @@ export function Navbar() {
           </div>
 
           {/* RIGHT: Account, Wishlist, Cart */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 whitespace-nowrap">
             <Link
               href={user ? "/account" : "/auth"}
-              className="flex items-center gap-2 px-3.5 py-2.5 rounded-2xl hover:bg-slate-100 text-sm font-semibold text-brand-navy transition-colors"
+              aria-label={user ? "My Account" : "Sign In"}
+              className="flex items-center justify-center gap-1.5 min-w-[44px] min-h-[44px] px-2.5 sm:px-3.5 py-2 rounded-2xl hover:bg-slate-100 text-sm font-semibold text-brand-navy transition-colors"
             >
-              <User className="w-5 h-5 text-brand-primary" />
+              <User className="w-5 h-5 text-brand-primary shrink-0" />
               <span className="hidden md:inline">
                 {user ? user.full_name.split(" ")[0] : "Sign In"}
               </span>
@@ -260,7 +261,7 @@ export function Navbar() {
             <Link
               href="/wishlist"
               aria-label="Wishlist"
-              className="hidden sm:flex items-center justify-center w-11 h-11 rounded-2xl hover:bg-pink-50 text-brand-navy hover:text-pink-600 transition-colors"
+              className="hidden sm:flex items-center justify-center min-w-[44px] min-h-[44px] rounded-2xl hover:bg-pink-50 text-brand-navy hover:text-pink-600 transition-colors"
             >
               <Heart className="w-5 h-5" />
             </Link>
@@ -268,9 +269,9 @@ export function Navbar() {
             <Link
               href="/cart"
               aria-label="Shopping Cart"
-              className="relative flex items-center gap-2 px-3 sm:px-4 py-2.5 rounded-2xl bg-gradient-to-r from-fuchsia-700 to-pink-600 text-white hover:from-fuchsia-800 hover:to-pink-700 font-bold text-sm shadow-sm transition-all"
+              className="relative flex items-center justify-center gap-1.5 sm:gap-2 min-h-[44px] px-3 sm:px-4 py-2 rounded-2xl bg-gradient-to-r from-fuchsia-700 to-pink-600 text-white hover:from-fuchsia-800 hover:to-pink-700 font-bold text-sm shadow-sm transition-all shrink-0"
             >
-              <ShoppingCart className="w-5 h-5" />
+              <ShoppingCart className="w-5 h-5 shrink-0" />
               <span className="hidden sm:inline">Cart</span>
               <span className="px-2 py-0.5 text-xs rounded-full bg-white text-brand-primary font-extrabold leading-none">
                 {cartCount}
@@ -370,25 +371,25 @@ export function Navbar() {
       {/* Mobile Bottom Navigation */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around py-2 px-2 shadow-lg"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around py-1 px-1 shadow-lg"
       >
-        <Link href="/" className={`flex flex-col items-center text-xs ${pathname === "/" ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link href="/" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname === "/" ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <Home className="w-5 h-5 mb-0.5" />
           Home
         </Link>
-        <Link href="/products" className={`flex flex-col items-center text-xs ${pathname.startsWith("/products") || pathname.startsWith("/categories") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link href="/products" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/products") || pathname.startsWith("/categories") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <LayoutGrid className="w-5 h-5 mb-0.5" />
           Shop
         </Link>
-        <Link href="/printing" className={`flex flex-col items-center text-xs ${pathname.startsWith("/printing") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link href="/printing" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/printing") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <Printer className="w-5 h-5 mb-0.5" />
           Print
         </Link>
-        <Link href="/cart" className={`flex flex-col items-center text-xs ${pathname.startsWith("/cart") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link href="/cart" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/cart") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <ShoppingCart className="w-5 h-5 mb-0.5" />
           Cart ({cartCount})
         </Link>
-        <Link href={user ? "/account" : "/auth"} className={`flex flex-col items-center text-xs ${pathname.startsWith("/account") || pathname.startsWith("/auth") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link href={user ? "/account" : "/auth"} className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/account") || pathname.startsWith("/auth") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
           <User className="w-5 h-5 mb-0.5" />
           Account
         </Link>

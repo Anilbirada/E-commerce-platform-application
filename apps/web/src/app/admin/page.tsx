@@ -80,6 +80,17 @@ export default function AdminPortalPage() {
     google_maps_url: "",
   });
 
+  const [orderSearch, setOrderSearch] = useState("");
+  const [orderStatusFilter, setOrderStatusFilter] = useState("");
+  const [orderPaymentFilter, setOrderPaymentFilter] = useState("");
+  const [orderDateFrom, setOrderDateFrom] = useState("");
+  const [orderDateTo, setOrderDateTo] = useState("");
+  const [orderSort, setOrderSort] = useState<"latest" | "oldest">("latest");
+  const [orderPage, setOrderPage] = useState(1);
+  const [ocrPreview, setOcrPreview] = useState<any>(null);
+  const [ocrBusy, setOcrBusy] = useState(false);
+  const [ocrMsg, setOcrMsg] = useState("");
+
   const isAuthorizedAdmin = Boolean(hydrated && user?.is_staff && accessToken);
 
   const { data: dash, isLoading, error, refetch, isFetching } = useQuery({
@@ -105,9 +116,28 @@ export default function AdminPortalPage() {
     enabled: !!user?.is_staff && tab === "inventory",
   });
 
+  const orderQueryParams = new URLSearchParams();
+  if (orderSearch.trim()) orderQueryParams.set("q", orderSearch.trim());
+  if (orderStatusFilter) orderQueryParams.set("status_filter", orderStatusFilter);
+  if (orderPaymentFilter) orderQueryParams.set("payment_status", orderPaymentFilter);
+  if (orderDateFrom) orderQueryParams.set("date_from", orderDateFrom);
+  if (orderDateTo) orderQueryParams.set("date_to", orderDateTo);
+  orderQueryParams.set("sort", orderSort);
+  orderQueryParams.set("page", String(orderPage));
+  orderQueryParams.set("page_size", "20");
+
   const { data: ordersData } = useQuery({
-    queryKey: ["admin-orders"],
-    queryFn: () => apiFetch("/admin/orders"),
+    queryKey: [
+      "admin-orders",
+      orderSearch,
+      orderStatusFilter,
+      orderPaymentFilter,
+      orderDateFrom,
+      orderDateTo,
+      orderSort,
+      orderPage,
+    ],
+    queryFn: () => apiFetch(`/admin/orders?${orderQueryParams.toString()}`),
     enabled: !!user?.is_staff && tab === "orders",
   });
 
@@ -561,6 +591,81 @@ export default function AdminPortalPage() {
               </div>
             )}
 
+            {/* Bulk OCR Title & Specification Key Cleaner (BUG-006 / BUG-014 / IMPROVEMENT-002) */}
+            <div className="p-4 rounded-xl bg-emerald-50/70 border border-emerald-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="font-bold text-sm text-brand-navy">
+                    Catalogue OCR Title &amp; Specification Cleaner
+                  </div>
+                  <p className="text-xs text-slate-600">
+                    Detects OCR artifacts (e.g. &quot;Eariings&quot; &rarr; &quot;Earrings&quot;, &quot;Fingers Rings&quot; &rarr; &quot;Finger Rings&quot;) and normalizes specification keys to Title Case.
+                  </p>
+                </div>
+                <div className="flex items-center gap-2">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={ocrBusy}
+                    onClick={async () => {
+                      setOcrBusy(true);
+                      try {
+                        const res = await apiFetch("/admin/catalogue/ocr-cleaner/preview");
+                        setOcrPreview(res);
+                        setOcrMsg("");
+                      } catch (e: any) {
+                        setOcrMsg(e.message || "Preview failed");
+                      } finally {
+                        setOcrBusy(false);
+                      }
+                    }}
+                  >
+                    {ocrBusy ? "Scanning..." : "Scan & Preview"}
+                  </Button>
+                  <Button
+                    size="sm"
+                    disabled={ocrBusy || !ocrPreview || (ocrPreview.total_suggestions || 0) === 0}
+                    onClick={async () => {
+                      setOcrBusy(true);
+                      try {
+                        const res = await apiFetch("/admin/catalogue/ocr-cleaner/apply", {
+                          method: "POST",
+                          body: JSON.stringify({}),
+                        });
+                        setOcrMsg(`Applied OCR & spec cleanup to ${res.updated_count} products.`);
+                        setOcrPreview(null);
+                        qc.invalidateQueries({ queryKey: ["cm-products"] });
+                      } catch (e: any) {
+                        setOcrMsg(e.message || "Apply failed");
+                      } finally {
+                        setOcrBusy(false);
+                      }
+                    }}
+                  >
+                    Apply Cleanups
+                  </Button>
+                </div>
+              </div>
+              {ocrMsg && (
+                <div className="text-xs font-semibold text-emerald-800 bg-white rounded-xl border border-emerald-200 px-3 py-2">
+                  {ocrMsg}
+                </div>
+              )}
+              {ocrPreview && (
+                <div className="text-xs bg-white rounded-xl border border-emerald-200 p-3 space-y-1.5">
+                  <div className="font-bold text-emerald-800">
+                    Found {ocrPreview.total_suggestions || 0} product(s) needing OCR title or specification key normalization.
+                  </div>
+                  {(ocrPreview.suggestions || []).slice(0, 8).map((c: any) => (
+                    <div key={c.product_id} className="text-slate-700 border-t border-slate-100 pt-1">
+                      <strong>{c.sku}</strong>: {c.original_name} &rarr; <span className="text-emerald-700 font-semibold">{c.suggested_name}</span>
+                      {c.specs_changed ? " (+ Spec keys Title-Cased)" : ""}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-3">
               <div className="font-bold text-sm text-brand-navy">Upload Product Photograph</div>
               <div className="flex flex-wrap items-center gap-3">
@@ -651,38 +756,143 @@ export default function AdminPortalPage() {
 
       {tab === "orders" && (
         <Card className="p-6 space-y-4">
-          <h2 className="text-xl font-extrabold text-[#102A56]">Order &amp; Item-Level Fulfilment Management</h2>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-extrabold text-[#102A56]">Order &amp; Item-Level Fulfilment Management</h2>
+              <p className="text-xs text-slate-500">
+                Showing {(ordersData?.orders || []).length} of {ordersData?.total ?? (ordersData?.orders || []).length} orders
+              </p>
+            </div>
+            {(orderSearch || orderStatusFilter || orderPaymentFilter || orderDateFrom || orderDateTo || orderSort !== "latest") && (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  setOrderSearch("");
+                  setOrderStatusFilter("");
+                  setOrderPaymentFilter("");
+                  setOrderDateFrom("");
+                  setOrderDateTo("");
+                  setOrderSort("latest");
+                  setOrderPage(1);
+                }}
+              >
+                Clear Filters
+              </Button>
+            )}
+          </div>
+
+          {/* Search & Filter Toolbar (BUG-004) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-2.5 p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <input
+              type="search"
+              value={orderSearch}
+              onChange={(e) => {
+                setOrderSearch(e.target.value);
+                setOrderPage(1);
+              }}
+              placeholder="Search Order ID, customer, mobile, product..."
+              aria-label="Search orders"
+              className="lg:col-span-2 px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+            />
+            <select
+              value={orderStatusFilter}
+              onChange={(e) => {
+                setOrderStatusFilter(e.target.value);
+                setOrderPage(1);
+              }}
+              aria-label="Filter by order status"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium"
+            >
+              <option value="">All Order Statuses</option>
+              {["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned"].map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <select
+              value={orderPaymentFilter}
+              onChange={(e) => {
+                setOrderPaymentFilter(e.target.value);
+                setOrderPage(1);
+              }}
+              aria-label="Filter by payment status"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium"
+            >
+              <option value="">All Payment Statuses</option>
+              {["pending", "pending_verification", "paid", "failed", "refunded"].map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+            <input
+              type="date"
+              value={orderDateFrom}
+              onChange={(e) => {
+                setOrderDateFrom(e.target.value);
+                setOrderPage(1);
+              }}
+              aria-label="Orders from date"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs"
+            />
+            <select
+              value={orderSort}
+              onChange={(e) => {
+                setOrderSort(e.target.value as "latest" | "oldest");
+                setOrderPage(1);
+              }}
+              aria-label="Sort orders"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-white text-xs font-medium"
+            >
+              <option value="latest">Newest First</option>
+              <option value="oldest">Oldest First</option>
+            </select>
+          </div>
+
           {(ordersData?.orders || []).length === 0 ? (
-            <p className="text-sm text-slate-500">No orders placed yet.</p>
+            <p className="text-sm text-slate-500">No orders match the current filters.</p>
           ) : (
-            (ordersData?.orders || []).map((o: any) => (
-              <div key={o.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-bold text-base text-[#102A56]">{o.order_number} — ₹{Number(o.total_amount).toLocaleString("en-IN")}</div>
-                    <div className="text-xs text-slate-500">
-                      Order Status: <strong>{o.order_status}</strong> · Payment: <strong>{o.payment_status}</strong> ({o.payment_method}) · Type: {o.order_type?.toUpperCase()}
+            <>
+              {(ordersData?.orders || []).map((o: any) => (
+                <div key={o.id} className="p-4 rounded-2xl border border-slate-200 bg-white space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="font-bold text-base text-[#102A56]">{o.order_number} — ₹{Number(o.total_amount).toLocaleString("en-IN")}</div>
+                      <div className="text-xs text-slate-500">
+                        Order Status: <strong>{o.order_status}</strong> · Payment: <strong>{o.payment_status}</strong> ({o.payment_method}) · Type: {o.order_type?.toUpperCase()}
+                      </div>
                     </div>
+                    <select
+                      value={o.order_status}
+                      onChange={(e) => updateOrderStatus.mutate({ id: o.id, order_status: e.target.value })}
+                      className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
+                    >
+                      {["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned"].map((s) => (
+                        <option key={s} value={s}>{s}</option>
+                      ))}
+                    </select>
                   </div>
-                  <select
-                    value={o.order_status}
-                    onChange={(e) => updateOrderStatus.mutate({ id: o.id, order_status: e.target.value })}
-                    className="px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold"
-                  >
-                    {["pending", "confirmed", "processing", "packed", "shipped", "out_for_delivery", "delivered", "cancelled", "returned"].map((s) => (
-                      <option key={s} value={s}>{s}</option>
-                    ))}
-                  </select>
+                  <OrderItemFulfilmentCard
+                    order={o}
+                    onUpdated={() => {
+                      qc.invalidateQueries({ queryKey: ["admin-orders"] });
+                      qc.invalidateQueries({ queryKey: ["admin-dashboard"] });
+                    }}
+                  />
                 </div>
-                <OrderItemFulfilmentCard
-                  order={o}
-                  onUpdated={() => {
-                    qc.invalidateQueries({ queryKey: ["admin-orders"] });
-                    qc.invalidateQueries({ queryKey: ["admin-dashboard"] });
-                  }}
-                />
-              </div>
-            ))
+              ))}
+              {(ordersData?.total || 0) > 20 && (
+                <div className="flex items-center justify-center gap-3 pt-2">
+                  <Button size="sm" variant="outline" disabled={orderPage <= 1} onClick={() => setOrderPage((p) => Math.max(1, p - 1))}>
+                    Previous
+                  </Button>
+                  <span className="text-xs font-bold text-[#102A56]">
+                    Page {orderPage} of {Math.max(1, Math.ceil((ordersData?.total || 0) / 20))}
+                  </span>
+                  <Button size="sm" variant="outline" disabled={orderPage * 20 >= (ordersData?.total || 0)} onClick={() => setOrderPage((p) => p + 1)}>
+                    Next
+                  </Button>
+                </div>
+              )}
+            </>
           )}
         </Card>
       )}

@@ -305,3 +305,27 @@ def update_admin_notification_settings(
     db.commit()
     cache_invalidate_prefix("settings:")
     return {"message": "Notification settings updated", "settings": cur}
+
+
+@router.post("/admin/notifications/test-connection")
+def test_notification_providers(
+    _: User = Depends(require_permissions("orders:manage")),
+):
+    """Validate configured SMTP / WhatsApp / SMS provider readiness without exposing secrets."""
+    env_cfg = get_settings()
+    return {
+        "smtp": {
+            "configured": bool(env_cfg.SMTP_HOST and env_cfg.SMTP_USER and env_cfg.SMTP_PASSWORD),
+            "host": env_cfg.SMTP_HOST or None,
+            "port": env_cfg.SMTP_PORT,
+            "missing_env_vars": [k for k in ("SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD") if not getattr(env_cfg, k, "")],
+        },
+        "whatsapp_api": {
+            "configured": bool(env_cfg.WHATSAPP_API_URL and env_cfg.WHATSAPP_API_TOKEN),
+            "missing_env_vars": [k for k in ("WHATSAPP_API_URL", "WHATSAPP_API_TOKEN") if not getattr(env_cfg, k, "")],
+        },
+        "sms_api": {
+            "configured": bool(env_cfg.SMS_API_URL and env_cfg.SMS_API_KEY),
+            "missing_env_vars": [k for k in ("SMS_API_URL", "SMS_API_KEY") if not getattr(env_cfg, k, "")],
+        },
+    }

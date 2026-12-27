@@ -1015,3 +1015,122 @@ def admin_system_health(db: Session = Depends(get_db), _: User = Depends(require
         "timezone": "Asia/Kolkata",
         "currency": "INR",
     }
+
+
+# ---------- 6. Bulk OCR Product Title, Spec & Category Cleaner (BUG-006, BUG-014, IMP-002) ----------
+
+import re as _re
+
+_OCR_TYPO_MAP = {
+    "NowAvailable": "Now Available",
+    "in6Stunning": "in 6 Stunning",
+    "RubyRed": "Ruby Red",
+    "Fewellerg": "Jewellery",
+    "Jewellerg": "Jewellery",
+    "Hoshion": "Fashion",
+    "Ohrehion": "Fashion",
+    "PREMIUN": "PREMIUM",
+    "IQUID": "LIQUID",
+    "Dentonic": "Pentonic",
+    "SmoothWriting": "Smooth Writing",
+    "WritingforLife": "Writing for Life",
+    "UltraSmooth": "Ultra Smooth",
+    "ForSchool&DalyUse": "For School & Daily Use",
+    "DalyUse": "Daily Use",
+    "EXTRADARK": "Extra Dark",
+    "DustFree": "Dust Free",
+    "Prics": "Price",
+    "Eariings": "Earrings",
+    "Fingers Rings": "Finger Rings",
+}
+
+_SPEC_KEY_NORMALIZE = {
+    "brand": "Brand",
+    "availability": "Availability",
+    "material": "Material",
+    "size": "Size",
+    "colour": "Color",
+    "color": "Color",
+    "weight": "Weight",
+    "dimensions": "Dimensions",
+    "model_number": "Model Number",
+}
+
+
+def _clean_ocr_title(name: str) -> str:
+    s = (name or "").strip()
+    for bad, good in _OCR_TYPO_MAP.items():
+        s = s.replace(bad, good)
+    s = _re.sub(r"\b(MFS|DOMS|APSARA|CAMLIN|LAKME)\s+\1\b", r"\1", s, flags=_re.IGNORECASE)
+    s = _re.sub(r"([a-z])([A-Z])", r"\1 \2", s)
+    s = _re.sub(r"\s{2,}", " ", s).strip()
+    return s
+
+
+def _normalize_specs(specs: Optional[dict]) -> Optional[dict]:
+    if not isinstance(specs, dict):
+        return specs
+    out = {}
+    for k, v in specs.items():
+        nk = _SPEC_KEY_NORMALIZE.get(str(k).lower(), str(k).replace("_", " ").title())
+        out[nk] = v
+    return out
+
+
+@router.get("/catalogue/ocr-cleaner/preview")
+def preview_ocr_catalogue_cleanup(
+    limit: int = Query(100, ge=1, le=500),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("products:manage")),
+):
+    prods = db.execute(select(Product).where(Product.status != "archived").order_by(Product.id.desc())).scalars().all()
+    suggestions = []
+    for p in prods:
+        cleaned_name = _clean_ocr_title(p.name)
+        norm_specs = _normalize_specs(p.specifications)
+        name_changed = cleaned_name != p.name
+        specs_changed = norm_specs != p.specifications
+        if name_changed or specs_changed:
+            suggestions.append({
+                "product_id": p.id,
+                "sku": p.sku,
+                "original_name": p.name,
+                "suggested_name": cleaned_name,
+                "name_changed": name_changed,
+                "specs_changed": specs_changed,
+                "confidence": "high",
+            })
+        if len(suggestions) >= limit:
+            break
+    return {"total_suggestions": len(suggestions), "suggestions": suggestions}
+
+
+class OcrApplyRequest(BaseModel):
+    product_ids: Optional[List[int]] = None
+
+
+@router.post("/catalogue/ocr-cleaner/apply")
+def apply_ocr_catalogue_cleanup(
+    payload: OcrApplyRequest,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("products:manage")),
+):
+    stmt = select(Product).where(Product.status != "archived")
+    if payload.product_ids:
+        stmt = stmt.where(Product.id.in_(payload.product_ids))
+    prods = db.execute(stmt).scalars().all()
+    updated = 0
+    for p in prods:
+        cleaned_name = _clean_ocr_title(p.name)
+        norm_specs = _normalize_specs(p.specifications)
+        if cleaned_name != p.name or norm_specs != p.specifications:
+            p.name = cleaned_name
+            p.specifications = norm_specs
+            updated += 1
+    if updated:
+        record_audit_log(db, admin.id, "catalogue.ocr_clean", "products", "bulk", {"updated_count": updated}, request)
+        db.commit()
+        cache_invalidate_prefix("products:public:")
+        cache_invalidate_prefix("categories:")
+    return {"updated_count": updated}

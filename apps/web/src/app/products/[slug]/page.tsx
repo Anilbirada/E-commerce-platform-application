@@ -323,7 +323,11 @@ export default function ProductDetailPage() {
                     )
                     .map(([k, v]) => (
                     <div key={k} className="flex justify-between border-b border-slate-100 pb-1.5">
-                      <dt className="text-brand-muted capitalize">{k.replace(/_/g, " ")}</dt>
+                      <dt className="text-brand-muted">
+                        {k
+                          .replace(/_/g, " ")
+                          .replace(/\b\w/g, (c) => c.toUpperCase())}
+                      </dt>
                       <dd className="font-bold text-brand-navy">{String(v)}</dd>
                     </div>
                   ))}
@@ -387,7 +391,8 @@ export default function ProductDetailPage() {
                   />
                   <span>
                     {pinResult.serviceable
-                      ? `Great! Delivery is available at your location. (${pinResult.area_name}, ${pinResult.city} • ${pinResult.estimated_days}${pinResult.base_charge ? ` • ₹${pinResult.base_charge} delivery` : ""})`
+                      ? pinResult.message ||
+                        `Delivery available (${pinResult.area_name}, ${pinResult.city} • ${pinResult.estimated_days}${pinResult.free_delivery_enabled ? ` • FREE delivery on orders ≥ ₹${pinResult.minimum_order_value || 500}` : ""})`
                       : pinResult.message}
                   </span>
                 </p>

@@ -333,6 +333,20 @@ export default function CheckoutPage() {
         )}
 
         <Card className="p-5 space-y-3">
+          {cart?.has_price_changes && Array.isArray(cart?.price_changes) && cart.price_changes.length > 0 && (
+            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 space-y-1.5 mb-2">
+              <div className="font-extrabold">
+                Live Price Update: {cart.price_changes.length} item(s) in your cart changed price since adding. You will be charged the current live price shown below:
+              </div>
+              <ul className="list-disc pl-4 space-y-0.5">
+                {cart.price_changes.map((pc: any) => (
+                  <li key={pc.cart_item_id}>
+                    {pc.product_name}: ₹{Number(pc.previous_unit_price ?? pc.previous_price).toLocaleString("en-IN")} &rarr; ₹{Number(pc.current_unit_price ?? pc.current_price).toLocaleString("en-IN")}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <h2 className="font-semibold text-brand-navy">2. Delivery Method</h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button

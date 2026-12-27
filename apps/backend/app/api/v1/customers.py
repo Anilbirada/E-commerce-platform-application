@@ -22,6 +22,8 @@ router = APIRouter(prefix="/customers", tags=["Customers"])
 
 class ProfileUpdate(BaseModel):
     full_name: Optional[str] = None
+    email: Optional[str] = None
+    mobile: Optional[str] = None
     gstin: Optional[str] = None
     customer_type: Optional[str] = None
     profile_photo_url: Optional[str] = None
@@ -110,7 +112,30 @@ def get_profile(user: User = Depends(get_current_user), db: Session = Depends(ge
 def update_profile(payload: ProfileUpdate, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     prof = _ensure_profile(db, user)
     if payload.full_name is not None:
-        user.full_name = payload.full_name.strip()
+        clean_name = payload.full_name.strip()
+        if len(clean_name) < 2:
+            raise HTTPException(status_code=400, detail="Full name must be at least 2 characters.")
+        user.full_name = clean_name
+    if payload.email is not None:
+        clean_email = payload.email.strip().lower()
+        if clean_email and clean_email != (user.email or "").lower():
+            if "@" not in clean_email or "." not in clean_email.split("@")[-1]:
+                raise HTTPException(status_code=400, detail="Please enter a valid email address.")
+            dup = db.execute(select(User).where(User.email == clean_email, User.id != user.id)).scalar_one_or_none()
+            if dup:
+                raise HTTPException(status_code=409, detail="Email address is already in use by another account.")
+            user.email = clean_email
+            user.email_verified = False
+    if payload.mobile is not None:
+        clean_mob = "".join(ch for ch in payload.mobile if ch.isdigit())
+        if clean_mob and clean_mob != (user.mobile or ""):
+            if len(clean_mob) < 10 or len(clean_mob) > 15:
+                raise HTTPException(status_code=400, detail="Please enter a valid 10-digit mobile number.")
+            dup = db.execute(select(User).where(User.mobile == clean_mob, User.id != user.id)).scalar_one_or_none()
+            if dup:
+                raise HTTPException(status_code=409, detail="Mobile number is already in use by another account.")
+            user.mobile = clean_mob
+            user.mobile_verified = False
     if payload.gstin is not None:
         prof.gstin = payload.gstin.strip()
     if payload.customer_type in ("individual", "business"):
@@ -118,7 +143,12 @@ def update_profile(payload: ProfileUpdate, user: User = Depends(get_current_user
     if payload.profile_photo_url is not None:
         prof.profile_photo_url = payload.profile_photo_url
     db.commit()
-    return {"message": "Profile updated"}
+    return {
+        "message": "Profile updated",
+        "full_name": user.full_name,
+        "email": user.email,
+        "mobile": user.mobile,
+    }
 
 
 def _validate_bengaluru_fields(db: Session, data: dict) -> None:

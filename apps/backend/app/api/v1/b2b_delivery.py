@@ -184,6 +184,11 @@ def check_pincode_serviceability(pin_code: str, db: Session = Depends(get_db)):
             "message": "Unable to deliver the product to this location. Please change the PIN code.",
         }
     zone = db.get(ShippingZone, area.zone_id)
+    ds = db.execute(select(DeliverySetting)).scalar_one_or_none()
+    min_order_val = float(ds.minimum_order_value) if ds else 500.0
+    free_enabled = ds.free_delivery_enabled if ds else True
+    configured_charge = float(ds.delivery_charge) if ds else 0.0
+    effective_charge = 0.0 if free_enabled else configured_charge
     return {
         "valid_format": True,
         "pin_code": area.pin_code,
@@ -192,10 +197,16 @@ def check_pincode_serviceability(pin_code: str, db: Session = Depends(get_db)):
         "city": area.city,
         "cod_available": area.cod_available,
         "express_available": area.express_available,
-        "base_charge": float(zone.base_charge) if zone else 40.0,
-        "free_shipping_above": float(zone.free_shipping_above) if zone and zone.free_shipping_above else None,
-        "estimated_days": f"{zone.estimated_days_min}-{zone.estimated_days_max} days" if zone else "1-3 days",
-        "message": "Great! Delivery is available at your location.",
+        "base_charge": effective_charge,
+        "minimum_order_value": min_order_val,
+        "free_delivery_enabled": free_enabled,
+        "free_shipping_above": min_order_val if free_enabled else None,
+        "estimated_days": f"{zone.estimated_days_min}-{zone.estimated_days_max} days" if zone else "1-2 days",
+        "message": (
+            f"FREE Home Delivery on orders ₹{int(min_order_val)}+ (or Free Store Pickup at Yaranadahalli)."
+            if free_enabled
+            else f"Delivery available (₹{effective_charge:.0f} delivery charge)."
+        ),
     }
 
 

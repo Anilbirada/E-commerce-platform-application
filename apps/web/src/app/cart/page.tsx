@@ -49,6 +49,15 @@ export default function CartPage() {
     onError: (err: any) => setCouponError(err.message),
   });
 
+  const acknowledgePriceChanges = useMutation({
+    mutationFn: () =>
+      apiFetch("/cart/acknowledge-price-changes", { method: "POST" }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["cart"] });
+      showToast("Updated prices acknowledged.", "success");
+    },
+  });
+
   if (isLoading) return <LoadingState label="Loading your cart..." />;
   if (error) return <div className="max-w-5xl mx-auto p-6"><ErrorState message={(error as Error).message} onRetry={() => refetch()} /></div>;
 
@@ -70,6 +79,32 @@ export default function CartPage() {
     <div className="max-w-7xl mx-auto px-4 py-8 grid grid-cols-1 lg:grid-cols-12 gap-8">
       <div className="lg:col-span-8 space-y-4">
         <h1 className="text-2xl font-bold text-brand-navy">Shopping Cart ({items.length})</h1>
+        {cart?.has_price_changes && Array.isArray(cart?.price_changes) && cart.price_changes.length > 0 && (
+          <div className="p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="font-bold text-sm">
+                Price Update Notice: Prices changed since you added {cart.price_changes.length === 1 ? "an item" : "items"} to your cart
+              </div>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={acknowledgePriceChanges.isPending}
+                onClick={() => acknowledgePriceChanges.mutate()}
+                className="bg-white border-amber-400 text-amber-900 hover:bg-amber-100"
+              >
+                {acknowledgePriceChanges.isPending ? "Updating..." : "Acknowledge Updated Prices"}
+              </Button>
+            </div>
+            <ul className="text-xs space-y-1 list-disc pl-5">
+              {cart.price_changes.map((pc: any) => (
+                <li key={pc.cart_item_id}>
+                  <strong>{pc.product_name}</strong>: ₹{Number(pc.previous_unit_price ?? pc.previous_price).toLocaleString("en-IN")} &rarr;{" "}
+                  <strong className="text-brand-navy">₹{Number(pc.current_unit_price ?? pc.current_price).toLocaleString("en-IN")}</strong>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         {items.map((item: any) => (
           <Card key={item.id} className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">

@@ -310,6 +310,28 @@ def logout(payload: RefreshRequest, db: Session = Depends(get_db)):
     return {"message": "Logged out"}
 
 
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+@router.post("/change-password")
+def change_password(
+    payload: ChangePasswordRequest,
+    request: Request,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    if payload.current_password == payload.new_password:
+        raise HTTPException(status_code=400, detail="New password must be different from current password.")
+    user.password_hash = hash_password(payload.new_password)
+    record_audit_log(db, user.id, "auth.change_password", "user", str(user.id), {}, request)
+    db.commit()
+    return {"message": "Password changed successfully."}
+
+
 @router.get("/me")
 def get_me(user: User = Depends(get_current_user)):
     roles, perms = get_user_roles_and_permissions(user)
