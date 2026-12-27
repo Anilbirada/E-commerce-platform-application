@@ -64,7 +64,7 @@ export const ProductCard = React.memo(function ProductCard({
     onSuccess: ({ data, goCheckout }) => {
       if (data?.guest_token) setGuestToken(data.guest_token);
       qc.invalidateQueries({ queryKey: ["cart"] });
-      showToast(`Added "${product.name}" to cart`, "success");
+      showToast(`✓ Product added to your cart! ("${product.name}")`, "success");
       setQuickViewOpen(false);
       if (goCheckout) router.push("/checkout");
     },
@@ -218,17 +218,15 @@ export const ProductCard = React.memo(function ProductCard({
         </div>
 
         {/* Details & Actions */}
-        <div className={`${compact ? "p-3 sm:p-3.5" : "p-3.5 sm:p-4"} flex-1 flex flex-col justify-between gap-2.5`}>
+        <div className={`${compact ? "p-3 sm:p-3.5" : "p-3.5 sm:p-4"} flex-1 flex flex-col justify-between gap-2.5 min-w-0`}>
           <div className="min-w-0">
-            <div className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-fuchsia-700 truncate mb-0.5">
+            <div className="text-[11px] font-bold uppercase tracking-wide text-fuchsia-700 leading-snug break-words mb-1">
               {product.brand_name ? `${product.brand_name} • ` : ""}
               {product.category_name || "Store Collection"}
             </div>
             <Link
               href={`/products/${product.slug}`}
-              className={`font-bold ${
-                compact ? "text-[13.5px] sm:text-[14.5px]" : "text-sm sm:text-[15.5px]"
-              } leading-snug text-brand-navy hover:text-fuchsia-700 line-clamp-2 mb-1.5 block focus-visible:underline`}
+              className="font-bold text-[14px] sm:text-[15px] leading-snug text-brand-navy hover:text-fuchsia-700 line-clamp-3 break-words mb-1.5 block focus-visible:underline"
             >
               {product.name}
             </Link>
@@ -275,30 +273,30 @@ export const ProductCard = React.memo(function ProductCard({
 
             {canPurchase ? (
               <div className="space-y-1.5">
-                <div className="grid grid-cols-2 gap-1.5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
                   <Button
                     size="sm"
                     disabled={addToCart.isPending}
                     onClick={() => addToCart.mutate(false)}
-                    className="w-full !px-2 !py-1.5 !text-[11px] sm:!text-xs bg-gradient-to-r from-fuchsia-700 to-purple-700 hover:from-fuchsia-800 hover:to-purple-800 text-white border-0"
+                    className="w-full min-h-[44px] sm:min-h-[38px] !px-2.5 !py-2 !text-xs bg-gradient-to-r from-fuchsia-700 to-purple-700 hover:from-fuchsia-800 hover:to-purple-800 text-white border-0"
                   >
                     <ShoppingCart className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Add</span>
+                    <span>Add to Cart</span>
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
                     disabled={addToCart.isPending}
                     onClick={() => addToCart.mutate(true)}
-                    className="w-full !px-2 !py-1.5 !text-[11px] sm:!text-xs border-fuchsia-200 text-fuchsia-800 hover:bg-fuchsia-50"
+                    className="w-full min-h-[40px] sm:min-h-[38px] !px-2.5 !py-2 !text-xs border-fuchsia-200 text-fuchsia-800 hover:bg-fuchsia-50"
                   >
                     <Zap className="w-3.5 h-3.5 shrink-0" />
-                    <span className="truncate">Buy Now</span>
+                    <span>Buy Now</span>
                   </Button>
                 </div>
                 <Link
                   href={`/products/${product.slug}`}
-                  className="block text-center text-[11px] font-semibold text-slate-500 hover:text-fuchsia-700 transition-colors"
+                  className="block text-center py-1 text-xs font-semibold text-slate-600 hover:text-fuchsia-700 transition-colors"
                 >
                   View Details &rarr;
                 </Link>

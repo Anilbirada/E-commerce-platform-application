@@ -17,7 +17,24 @@
 html, body {
   background-color: var(--brand-bg);
   color: var(--brand-text);
-  overflow-x: hidden;
+  overflow-x: clip;
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Prevent long product names, SKUs, or addresses from clipping or causing horizontal overflow on 320px+ screens */
+h1, h2, h3, h4, p, a, button, span, td, th {
+  overflow-wrap: break-word;
+}
+
+/* Prevent iOS Safari auto-zoom on form focus while keeping inputs comfortable to tap */
+@media (max-width: 767px) {
+  input:not([type="checkbox"]):not([type="radio"]),
+  select,
+  textarea {
+    font-size: 16px;
+  }
 }
 
 *:focus-visible {
@@ -31,6 +48,10 @@ html, body {
 .no-scrollbar {
   -ms-overflow-style: none;
   scrollbar-width: none;
+}
+
+.safe-pb {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
 }
 
 @media (prefers-reduced-motion: reduce) {

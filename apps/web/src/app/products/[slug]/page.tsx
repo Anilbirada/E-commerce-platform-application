@@ -220,7 +220,7 @@ export default function ProductDetailPage() {
   const related = (relatedData?.items || []).filter((p: any) => p.id !== product.id).slice(0, 4);
 
   return (
-    <div className="max-w-[1440px] mx-auto px-4 py-8 pb-28 lg:pb-12 space-y-14">
+    <div className="max-w-[1440px] mx-auto px-4 py-6 sm:py-8 pb-44 lg:pb-12 space-y-12">
       {/* Breadcrumb */}
       <div className="text-xs font-medium text-brand-muted flex items-center gap-2">
         <Link href="/" className="hover:text-brand-primary">Home</Link>
@@ -681,6 +681,37 @@ export default function ProductDetailPage() {
             ))}
           </div>
         </section>
+      )}
+
+      {/* Sticky Mobile Purchase Bar (sits cleanly above 5-tab mobile bottom nav) */}
+      {Number(price) > 0 && (product.in_stock || product.available_stock > 0 || product.track_inventory === false) && (
+        <div className="lg:hidden fixed bottom-[58px] inset-x-0 z-30 bg-white/98 backdrop-blur border-t border-slate-200 px-3 py-2.5 shadow-[0_-4px_16px_rgba(16,42,86,0.1)]">
+          <div className="max-w-[640px] mx-auto flex items-center gap-2">
+            <div className="shrink-0 pr-1">
+              <div className="text-[10px] font-semibold text-slate-500 leading-none">Price</div>
+              <div className="text-base font-extrabold text-brand-navy">
+                ₹{Number(price).toLocaleString("en-IN")}
+              </div>
+            </div>
+            <Button
+              size="sm"
+              disabled={addToCart.isPending}
+              onClick={() => addToCart.mutate(false)}
+              className="flex-1 min-h-[44px] bg-gradient-to-r from-fuchsia-700 to-purple-700 text-white border-0 text-xs font-bold"
+            >
+              <ShoppingCart className="w-4 h-4 shrink-0" /> Add to Cart
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={addToCart.isPending}
+              onClick={() => addToCart.mutate(true)}
+              className="flex-1 min-h-[44px] border-fuchsia-200 text-fuchsia-800 hover:bg-fuchsia-50 text-xs font-bold"
+            >
+              <Zap className="w-4 h-4 shrink-0" /> Buy Now
+            </Button>
+          </div>
+        </div>
       )}
 
       {zoomOpen && (

@@ -537,7 +537,7 @@ export default function AdminPortalPage() {
                 </span>
               )}
             </button>
-            <div className="relative">
+            <div className="relative flex-1 sm:flex-none min-w-0">
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 value={globalSearch}
@@ -548,13 +548,13 @@ export default function AdminPortalPage() {
                   }
                 }}
                 placeholder="Search SKU, order, customer..."
-                className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 bg-[#F6F8FC] text-sm w-56 sm:w-64 focus:outline-none focus:border-[#2563EB]"
+                className="pl-9 pr-3.5 py-2 rounded-xl border border-slate-200 bg-[#F6F8FC] text-sm w-full sm:w-64 focus:outline-none focus:border-[#2563EB]"
               />
             </div>
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-8 space-y-6 max-w-[1600px] w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-8 pb-24 lg:pb-8 space-y-6 max-w-[1600px] w-full mx-auto">
 
       {(tab === "dashboard" || tab === "analytics") && (
         isLoading ? <LoadingState label="Loading executive analytics..." /> :

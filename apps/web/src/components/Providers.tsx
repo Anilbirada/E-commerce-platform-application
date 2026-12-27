@@ -5,11 +5,6 @@ import dynamic from "next/dynamic";
 import React, { useState } from "react";
 import { ToastProvider } from "@/components/ui/ToastProvider";
 
-const AiAssistantWidget = dynamic(
-  () => import("@/components/AiAssistantWidget").then((m) => m.AiAssistantWidget),
-  { ssr: false }
-);
-
 const FloatingSupportDock = dynamic(
   () => import("@/components/FloatingSupportDock").then((m) => m.FloatingSupportDock),
   { ssr: false }
@@ -41,7 +36,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
       <ToastProvider>
         {children}
         <FloatingSupportDock />
-        <AiAssistantWidget />
         <WebVitalsMonitor />
       </ToastProvider>
     </QueryClientProvider>

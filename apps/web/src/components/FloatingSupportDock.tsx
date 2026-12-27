@@ -130,10 +130,12 @@ export function FloatingSupportDock() {
     }
   };
 
+  const isProductDetail = Boolean(pathname && pathname.startsWith("/products/") && pathname !== "/products");
+
   return (
     <div
       data-testid="floating-support-dock"
-      className="fixed bottom-[76px] md:bottom-5 left-4 z-40 pointer-events-none flex flex-col items-start gap-2.5"
+      className={`fixed ${isProductDetail ? "bottom-[144px]" : "bottom-[76px]"} md:bottom-5 left-3 sm:left-4 z-40 pointer-events-none flex flex-col items-start gap-2.5`}
     >
       {aiOpen && (
         <div className="pointer-events-auto w-[calc(100vw-2rem)] sm:w-96 bg-white rounded-2xl shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[68vh] sm:max-h-[520px] overscroll-contain">

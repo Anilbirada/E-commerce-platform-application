@@ -109,9 +109,9 @@ export function Navbar() {
     <>
       <header className="sticky top-0 z-40 bg-white/95 backdrop-blur-md border-b border-slate-200/80 shadow-sm">
         {/* Top Announcement Bar */}
-        <div className="bg-gradient-to-r from-fuchsia-900 via-purple-800 to-blue-800 text-white text-[13px] py-2 px-4">
-          <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-4">
-            <span className="truncate font-medium">
+        <div className="bg-gradient-to-r from-fuchsia-900 via-purple-800 to-blue-800 text-white text-xs sm:text-[13px] py-2 px-3 sm:px-4">
+          <div className="max-w-[1440px] mx-auto flex items-center justify-between gap-3">
+            <span className="font-medium leading-snug">
               Welcome to <strong className="text-amber-300">{storeName}</strong> — Physical Shop &amp; Online Shopping (INR ₹)
             </span>
             <div className="hidden lg:flex items-center gap-5 shrink-0 font-medium">
@@ -357,33 +357,55 @@ export function Navbar() {
           </div>
         </div>
 
+        {/* Mobile & Tablet Delivery Location Bar */}
+        <div className="xl:hidden border-t border-slate-100 bg-fuchsia-50/50 px-3 py-1.5">
+          <button
+            type="button"
+            onClick={() => setPinModalOpen(!pinModalOpen)}
+            className="w-full max-w-[1440px] mx-auto flex items-center justify-between gap-2 text-left text-xs font-semibold text-brand-navy min-h-[36px]"
+          >
+            <span className="flex items-center gap-1.5 min-w-0">
+              <MapPin className="w-3.5 h-3.5 text-fuchsia-700 shrink-0" />
+              <span className="leading-snug">
+                Deliver to <strong>Bengaluru – {deliveryPin || "560105"}</strong>
+              </span>
+            </span>
+            <span className="text-fuchsia-700 font-bold shrink-0">Change</span>
+          </button>
+        </div>
+
         {/* PIN Code Quick Drawer */}
         {pinModalOpen && (
           <div className="bg-blue-50/70 border-t border-blue-100 py-3 px-4">
             <div className="max-w-[1440px] mx-auto flex flex-wrap items-center gap-3 text-sm">
-              <span className="font-semibold text-brand-navy">Check Delivery Availability:</span>
+              <label htmlFor="header-pin-input" className="font-semibold text-brand-navy">Check Delivery Availability:</label>
               <input
+                id="header-pin-input"
                 type="text"
+                inputMode="numeric"
+                autoComplete="postal-code"
                 maxLength={6}
                 value={pinInput}
-                onChange={(e) => setPinInput(e.target.value)}
+                onChange={(e) => setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
                 placeholder="Enter 6-digit PIN"
-                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-sm w-44"
+                className="px-3.5 py-2 rounded-xl border border-slate-300 bg-white text-base sm:text-sm w-44 min-h-[44px]"
               />
               <button
                 type="button"
                 onClick={() => {
-                  setDeliveryPin(pinInput.trim());
+                  if (pinInput.trim().length === 6) {
+                    setDeliveryPin(pinInput.trim());
+                  }
                   setPinModalOpen(false);
                 }}
-                className="px-4 py-2 rounded-xl bg-brand-primary text-white text-xs font-bold"
+                className="px-4 py-2 min-h-[44px] rounded-xl bg-brand-primary text-white text-xs font-bold"
               >
                 Apply PIN
               </button>
               <button
                 type="button"
                 onClick={() => setPinModalOpen(false)}
-                className="text-xs font-medium text-brand-muted hover:underline"
+                className="min-h-[44px] px-2 text-xs font-medium text-brand-muted hover:underline"
               >
                 Close
               </button>
@@ -508,36 +530,88 @@ export function Navbar() {
                   <ShieldCheck className="w-4 h-4" /> Admin Portal
                 </Link>
               )}
+
+              {categories.length > 0 && (
+                <div className="pt-3 mt-3 border-t border-slate-100">
+                  <div className="px-3 pb-1.5 text-[11px] font-extrabold uppercase tracking-wider text-slate-400">
+                    Shop by Category
+                  </div>
+                  <div className="space-y-0.5">
+                    {categories.map((cat: any) => (
+                      <Link
+                        key={cat.id}
+                        href={`/categories/${cat.slug}`}
+                        onClick={() => setDrawerOpen(false)}
+                        className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl hover:bg-fuchsia-50 text-xs font-semibold text-brand-navy"
+                      >
+                        <span className="leading-snug">{cat.name}</span>
+                        {cat.product_count > 0 && (
+                          <span className="text-[11px] font-bold text-fuchsia-700 shrink-0">
+                            ({cat.product_count})
+                          </span>
+                        )}
+                      </Link>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </div>
           <div className="flex-1 bg-slate-900/50" onClick={() => setDrawerOpen(false)} />
         </div>
       )}
 
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile Bottom Navigation (5 intuitive tabs: Home, Categories, Search, Wishlist, Account) */}
       <nav
         aria-label="Mobile Navigation"
-        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-slate-200 flex items-center justify-around py-1 px-1 shadow-lg"
+        className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur border-t border-slate-200 grid grid-cols-5 safe-pb shadow-[0_-4px_16px_rgba(16,42,86,0.08)]"
       >
-        <Link href="/" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname === "/" ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link
+          href="/"
+          className={`flex flex-col items-center justify-center min-h-[54px] px-1 py-1 text-[11px] leading-tight ${
+            pathname === "/" ? "font-extrabold text-fuchsia-700" : "font-medium text-slate-600"
+          }`}
+        >
           <Home className="w-5 h-5 mb-0.5" />
-          Home
+          <span>Home</span>
         </Link>
-        <Link href="/products" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/products") || pathname.startsWith("/categories") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <button
+          type="button"
+          onClick={() => setDrawerOpen(true)}
+          aria-label="Browse Categories"
+          className={`flex flex-col items-center justify-center min-h-[54px] px-1 py-1 text-[11px] leading-tight ${
+            pathname.startsWith("/categories") ? "font-extrabold text-fuchsia-700" : "font-medium text-slate-600"
+          }`}
+        >
           <LayoutGrid className="w-5 h-5 mb-0.5" />
-          Shop
+          <span>Categories</span>
+        </button>
+        <Link
+          href="/products"
+          className={`flex flex-col items-center justify-center min-h-[54px] px-1 py-1 text-[11px] leading-tight ${
+            pathname.startsWith("/products") || pathname.startsWith("/trending") ? "font-extrabold text-fuchsia-700" : "font-medium text-slate-600"
+          }`}
+        >
+          <Search className="w-5 h-5 mb-0.5" />
+          <span>Search</span>
         </Link>
-        <Link href="/printing" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/printing") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
-          <Printer className="w-5 h-5 mb-0.5" />
-          Print
+        <Link
+          href="/wishlist"
+          className={`flex flex-col items-center justify-center min-h-[54px] px-1 py-1 text-[11px] leading-tight ${
+            pathname.startsWith("/wishlist") ? "font-extrabold text-fuchsia-700" : "font-medium text-slate-600"
+          }`}
+        >
+          <Heart className="w-5 h-5 mb-0.5" />
+          <span>Wishlist</span>
         </Link>
-        <Link href="/cart" className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/cart") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
-          <ShoppingCart className="w-5 h-5 mb-0.5" />
-          Cart ({cartCount})
-        </Link>
-        <Link href={user ? "/account" : "/auth"} className={`flex flex-col items-center justify-center min-h-[48px] min-w-[52px] px-2 py-1 text-[11px] ${pathname.startsWith("/account") || pathname.startsWith("/auth") ? "font-bold text-brand-primary" : "font-medium text-brand-muted"}`}>
+        <Link
+          href={user ? "/account" : "/auth"}
+          className={`flex flex-col items-center justify-center min-h-[54px] px-1 py-1 text-[11px] leading-tight ${
+            pathname.startsWith("/account") || pathname.startsWith("/auth") ? "font-extrabold text-fuchsia-700" : "font-medium text-slate-600"
+          }`}
+        >
           <User className="w-5 h-5 mb-0.5" />
-          Account
+          <span>Account</span>
         </Link>
       </nav>
     </>
