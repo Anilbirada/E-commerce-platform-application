@@ -32,6 +32,7 @@ from app.api.v1 import (
     orders_payments,
     printing,
     settings as settings_router,
+    trending as trending_router,
 )
 
 settings = get_settings()
@@ -130,16 +131,10 @@ def _is_postgres_schema_ready() -> bool:
         return False
     try:
         with engine.connect() as conn:
-            row = conn.execute(
-                text(
-                    "SELECT 1 FROM business_settings, bengaluru_zones, stored_media LIMIT 1"
-                )
-            ).first()
-            if row is not None:
-                return True
-            # stored_media may be empty; check business_settings + bengaluru_zones exist and are seeded
             bs = conn.execute(text("SELECT 1 FROM business_settings LIMIT 1")).first()
             bz = conn.execute(text("SELECT 1 FROM bengaluru_zones LIMIT 1")).first()
+            # Ensure trending tables also exist before skipping create_all
+            conn.execute(text("SELECT 1 FROM trending_configs LIMIT 1")).first()
             return bs is not None and bz is not None
     except Exception:
         return False
@@ -198,6 +193,7 @@ PUBLIC_CACHEABLE_PREFIXES = (
     "/api/v1/settings",
     "/api/v1/products",
     "/api/v1/brands",
+    "/api/v1/trending-products",
 )
 
 
@@ -259,6 +255,7 @@ app.include_router(b2b_delivery.router, prefix=prefix)
 app.include_router(admin_ai.router, prefix=prefix)
 app.include_router(ai_pricing.router, prefix=prefix)
 app.include_router(enterprise_admin.router, prefix=prefix)
+app.include_router(trending_router.router, prefix=prefix)
 
 def _serve_public_media(storage_path: str) -> Response:
     from app.core.storage import load_stored_media

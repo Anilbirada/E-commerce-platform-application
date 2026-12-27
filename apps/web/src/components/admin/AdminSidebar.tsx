@@ -5,12 +5,13 @@ import {
   LayoutDashboard, BarChart3, Package, Layers, Tag, IndianRupee, Boxes,
   ShoppingBag, Users, Briefcase, Printer, Gift, CreditCard, FileText,
   RotateCcw, Truck, Ticket, Factory, Shield, Settings, Activity, HeartPulse,
-  ChevronDown, ChevronRight, Menu, X, FileSpreadsheet, Bell
+  ChevronDown, ChevronRight, Menu, X, FileSpreadsheet, Bell, Flame
 } from "lucide-react";
 
 export type AdminTab =
   | "dashboard"
   | "analytics"
+  | "trending"
   | "catalogue"
   | "products"
   | "categories"
@@ -48,6 +49,12 @@ const NAV_GROUPS: NavGroup[] = [
       { id: "dashboard", label: "Executive Dashboard", icon: LayoutDashboard },
       { id: "analytics", label: "Revenue & Analytics", icon: BarChart3 },
       { id: "reports", label: "Reports & Exports", icon: FileSpreadsheet },
+    ],
+  },
+  {
+    label: "Homepage Management",
+    items: [
+      { id: "trending", label: "Trending Products", icon: Flame },
     ],
   },
   {
@@ -108,6 +115,7 @@ export function AdminSidebar({
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     Executive: true,
+    "Homepage Management": true,
     "Catalogue & Stock": true,
     "Sales & Finance": true,
     "Customers & Services": false,

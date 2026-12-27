@@ -22,6 +22,7 @@ import {
 } from "lucide-react";
 import { apiFetch } from "@/lib/api";
 import { ProductCard } from "@/components/ProductCard";
+import { TrendingProductsSection } from "@/components/TrendingProductsSection";
 import {
   Card,
   DepartmentGridSkeleton,
@@ -334,6 +335,9 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
         )}
       </section>
 
+      {/* DYNAMIC TRENDING PRODUCTS (MIN 30 TARGET, LIVE POSTGRESQL) */}
+      <TrendingProductsSection categories={categories} />
+
       {/* PRICED HIGHLIGHTS / TODAY'S OFFERS */}
       {deals.length > 0 && (
         <section className="max-w-[1440px] mx-auto px-4">
@@ -380,35 +384,6 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
           </div>
         )}
       </section>
-
-      {/* TRENDING NOW */}
-      {(showSkeletons || trending.length > 0) && (
-        <section className="max-w-[1440px] mx-auto px-4">
-          <div className="flex items-center justify-between mb-5">
-            <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-xl bg-gradient-to-r from-[#7C3AED] to-[#EC4899] text-white flex items-center justify-center">
-                <TrendingUp className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="text-2xl sm:text-[28px] font-extrabold text-[#153E75]">Trending Now</h2>
-                <p className="text-sm text-slate-500">Popular picks across bangles, necklaces &amp; devotional items</p>
-              </div>
-            </div>
-            <Link href="/products" className="text-sm font-bold text-[#2563EB] hover:underline">
-              See More &rarr;
-            </Link>
-          </div>
-          {showSkeletons ? (
-            <ProductGridSkeleton count={4} />
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-              {trending.map((p: any) => (
-                <ProductCard key={p.id} product={p} />
-              ))}
-            </div>
-          )}
-        </section>
-      )}
 
       {/* SERVICES, WHOLESALE & STORE CONTACT */}
       <section className="max-w-[1440px] mx-auto px-4 grid grid-cols-1 md:grid-cols-3 gap-5">

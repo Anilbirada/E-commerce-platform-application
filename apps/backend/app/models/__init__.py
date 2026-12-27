@@ -92,3 +92,8 @@ from app.models.pricing import (
     ProductCostHistory,
     CompetitorPriceReference,
 )
+from app.models.trending import (
+    TrendingConfig,
+    TrendingCuratedItem,
+    ProductEngagementEvent,
+)

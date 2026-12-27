@@ -55,6 +55,12 @@ export default function ProductDetailPage() {
     queryFn: () => apiFetch(`/products/${slug}`),
   });
 
+  // Track deduplicated product view for real dynamic trending rankings
+  useEffect(() => {
+    if (!product?.id) return;
+    apiFetch(`/products/${product.id}/track-view`, { method: "POST" }).catch(() => {});
+  }, [product?.id]);
+
   const { data: relatedData } = useQuery({
     queryKey: ["related-products", product?.category_id],
     queryFn: () => apiFetch(`/products?category_id=${product.category_id}&page_size=4`),
