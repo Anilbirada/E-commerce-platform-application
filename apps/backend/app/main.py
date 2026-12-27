@@ -11,7 +11,8 @@ from sqlalchemy import inspect, text
 logger = logging.getLogger("adhya.perf")
 
 from app.core.config import get_settings
-from app.core.database import Base, SessionLocal, engine
+from app.core.database import Base, SessionLocal, engine, ensure_performance_indexes
+from app.core.perf import get_request_db_metrics, record_request_metric, reset_request_db_metrics
 from app.core.seed import seed_initial_data
 import app.models  # noqa: F401
 from app.api.v1 import (
@@ -129,17 +130,31 @@ def _is_postgres_schema_ready() -> bool:
         return False
     try:
         with engine.connect() as conn:
-            row = conn.execute(text("SELECT 1 FROM business_settings LIMIT 1")).first()
-            return row is not None
+            row = conn.execute(
+                text(
+                    "SELECT 1 FROM business_settings, bengaluru_zones, stored_media LIMIT 1"
+                )
+            ).first()
+            if row is not None:
+                return True
+            # stored_media may be empty; check business_settings + bengaluru_zones exist and are seeded
+            bs = conn.execute(text("SELECT 1 FROM business_settings LIMIT 1")).first()
+            bz = conn.execute(text("SELECT 1 FROM bengaluru_zones LIMIT 1")).first()
+            return bs is not None and bz is not None
     except Exception:
         return False
 
 
 def _prewarm_storefront_cache() -> None:
-    """Warm public storefront caches in a background thread right after startup."""
+    """Ensure composite indexes and warm public storefront caches in a background thread."""
+    try:
+        ensure_performance_indexes()
+    except Exception as exc:
+        logger.debug("Index ensure skipped: %s", exc)
     db = SessionLocal()
     try:
         catalogue.bff_storefront(db=db, current_user=None)
+        catalogue.list_products(page=1, page_size=15, db=db, current_user=None)
     except Exception as exc:
         logger.debug("Cache prewarm skipped: %s", exc)
     finally:
@@ -155,13 +170,6 @@ async def lifespan(_app: FastAPI):
         db = SessionLocal()
         try:
             seed_initial_data(db)
-        finally:
-            db.close()
-    else:
-        # Ensure new durable tables (e.g. stored_media, bengaluru_zones, delivery_settings) exist on warm PostgreSQL
-        Base.metadata.create_all(bind=engine)
-        db = SessionLocal()
-        try:
             from app.core.bengaluru_data import seed_bengaluru_zones_and_delivery_settings
             seed_bengaluru_zones_and_delivery_settings(db)
         finally:
@@ -195,18 +203,22 @@ PUBLIC_CACHEABLE_PREFIXES = (
 
 @app.middleware("http")
 async def add_security_and_perf_headers(request: Request, call_next):
+    reset_request_db_metrics()
     t0 = time.perf_counter()
     response = await call_next(request)
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    db_ms, db_count = get_request_db_metrics()
+    record_request_metric(elapsed_ms, response.status_code)
+
     response.headers.setdefault("X-Content-Type-Options", "nosniff")
     response.headers.setdefault("X-Frame-Options", "DENY")
     response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
     response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
     response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
-    response.headers["Server-Timing"] = f"app;dur={elapsed_ms:.1f}"
+    response.headers["Server-Timing"] = f'app;dur={elapsed_ms:.1f}, db;dur={db_ms:.1f};desc="{db_count} queries"'
 
     if elapsed_ms > 500.0:
-        logger.warning("Slow API request: %s %s took %.1fms (status=%s)", request.method, request.url.path, elapsed_ms, response.status_code)
+        logger.warning("Slow API request: %s %s took %.1fms (db=%.1fms, q=%d, status=%s)", request.method, request.url.path, elapsed_ms, db_ms, db_count, response.status_code)
 
     path = request.url.path
     if (
@@ -215,7 +227,7 @@ async def add_security_and_perf_headers(request: Request, call_next):
         and not request.headers.get("authorization")
         and any(path == p or path.startswith(p + "/") for p in PUBLIC_CACHEABLE_PREFIXES)
     ):
-        response.headers.setdefault("Cache-Control", "public, max-age=15, stale-while-revalidate=60")
+        response.headers.setdefault("Cache-Control", "public, max-age=30, stale-while-revalidate=120")
     elif path.startswith("/api/"):
         response.headers.setdefault("Cache-Control", "no-store")
     return response
@@ -266,11 +278,11 @@ def _serve_public_media(storage_path: str) -> Response:
     )
 
 
-@app.get("/media/public/{storage_path:path}")
+@app.api_route("/media/public/{storage_path:path}", methods=["GET", "HEAD"])
 def get_public_media_legacy(storage_path: str):
     return _serve_public_media(storage_path)
 
 
-@app.get(f"{prefix}/media/public/{{storage_path:path}}")
+@app.api_route(f"{prefix}/media/public/{{storage_path:path}}", methods=["GET", "HEAD"])
 def get_public_media_v1(storage_path: str):
     return _serve_public_media(storage_path)

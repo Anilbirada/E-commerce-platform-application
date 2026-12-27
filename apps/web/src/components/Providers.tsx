@@ -10,16 +10,26 @@ const AiAssistantWidget = dynamic(
   { ssr: false }
 );
 
+const FloatingSupportDock = dynamic(
+  () => import("@/components/FloatingSupportDock").then((m) => m.FloatingSupportDock),
+  { ssr: false }
+);
+
+const WebVitalsMonitor = dynamic(
+  () => import("@/components/WebVitalsMonitor").then((m) => m.WebVitalsMonitor),
+  { ssr: false }
+);
+
 export function Providers({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
     () =>
       new QueryClient({
         defaultOptions: {
           queries: {
-            staleTime: 15_000,
-            gcTime: 10 * 60_000,
+            staleTime: 60_000,
+            gcTime: 15 * 60_000,
             refetchOnWindowFocus: false,
-            refetchOnMount: true,
+            refetchOnMount: false,
             retry: 1,
           },
         },
@@ -30,7 +40,9 @@ export function Providers({ children }: { children: React.ReactNode }) {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         {children}
+        <FloatingSupportDock />
         <AiAssistantWidget />
+        <WebVitalsMonitor />
       </ToastProvider>
     </QueryClientProvider>
   );

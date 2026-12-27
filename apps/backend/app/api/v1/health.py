@@ -53,3 +53,11 @@ def deep_readiness_check(db: Session = Depends(get_db)):
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail={"status": "not_ready"},
         )
+
+
+@router.get("/health/metrics")
+def performance_metrics():
+    """Live APM latency percentiles, slow-query counter, and cache hit ratio."""
+    from app.core.perf import get_perf_snapshot
+
+    return get_perf_snapshot()

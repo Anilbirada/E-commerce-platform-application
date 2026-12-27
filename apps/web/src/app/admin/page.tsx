@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BarChart3, Bell, Boxes, ClipboardList, Printer, Settings, Shield, Plus, Database, Download, RotateCcw, Check, MapPin, Trash2, CreditCard, Users, QrCode, XCircle, Search } from "lucide-react";
@@ -9,26 +10,77 @@ import { useAuthStore } from "@/store/authStore";
 import { Badge, Button, Card, ErrorState, LoadingState } from "@/components/ui/DesignSystem";
 import { AdminSidebar, AdminTab } from "@/components/admin/AdminSidebar";
 import { ExecutiveDashboard } from "@/components/admin/ExecutiveDashboard";
-import {
-  OrderItemFulfilmentCard,
-  InvoicesPanel,
-  PricingManagerPanel,
-  BulkInventoryPanel,
-  CouponsPanel,
-  SuppliersAndBrandsPanel,
-  ReportsAndHealthPanel,
-} from "@/components/admin/EnterpriseModules";
-import { ProductManager } from "@/components/admin/ProductManager";
-import {
-  BrandManagerPanel,
-  CategorySubcategoryManagerPanel,
-  DeliveryPolicyAndZonesPanel,
-} from "@/components/admin/BrandAndCategoryManagers";
-import { BengaluruPincodeMappingsPanel } from "@/components/admin/BengaluruPincodeMappingsPanel";
-import { StoreSettingsManager } from "@/components/admin/StoreSettingsManager";
-import { AdminAiAssistantWidget } from "@/components/admin/AdminAiAssistantWidget";
-import { AiPricingProfitManager } from "@/components/admin/AiPricingProfitManager";
-import { AdminLiveNotificationPopup, AdminNotificationsDashboard } from "@/components/admin/AdminNotificationsCenter";
+
+const TabLoader = () => <LoadingState label="Loading module..." />;
+
+const OrderItemFulfilmentCard = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.OrderItemFulfilmentCard),
+  { ssr: false }
+);
+const InvoicesPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.InvoicesPanel),
+  { ssr: false, loading: TabLoader }
+);
+const PricingManagerPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.PricingManagerPanel),
+  { ssr: false, loading: TabLoader }
+);
+const BulkInventoryPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.BulkInventoryPanel),
+  { ssr: false, loading: TabLoader }
+);
+const CouponsPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.CouponsPanel),
+  { ssr: false, loading: TabLoader }
+);
+const SuppliersAndBrandsPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.SuppliersAndBrandsPanel),
+  { ssr: false, loading: TabLoader }
+);
+const ReportsAndHealthPanel = dynamic(
+  () => import("@/components/admin/EnterpriseModules").then((m) => m.ReportsAndHealthPanel),
+  { ssr: false, loading: TabLoader }
+);
+const ProductManager = dynamic(
+  () => import("@/components/admin/ProductManager").then((m) => m.ProductManager),
+  { ssr: false, loading: TabLoader }
+);
+const BrandManagerPanel = dynamic(
+  () => import("@/components/admin/BrandAndCategoryManagers").then((m) => m.BrandManagerPanel),
+  { ssr: false, loading: TabLoader }
+);
+const CategorySubcategoryManagerPanel = dynamic(
+  () => import("@/components/admin/BrandAndCategoryManagers").then((m) => m.CategorySubcategoryManagerPanel),
+  { ssr: false, loading: TabLoader }
+);
+const DeliveryPolicyAndZonesPanel = dynamic(
+  () => import("@/components/admin/BrandAndCategoryManagers").then((m) => m.DeliveryPolicyAndZonesPanel),
+  { ssr: false, loading: TabLoader }
+);
+const BengaluruPincodeMappingsPanel = dynamic(
+  () => import("@/components/admin/BengaluruPincodeMappingsPanel").then((m) => m.BengaluruPincodeMappingsPanel),
+  { ssr: false, loading: TabLoader }
+);
+const StoreSettingsManager = dynamic(
+  () => import("@/components/admin/StoreSettingsManager").then((m) => m.StoreSettingsManager),
+  { ssr: false, loading: TabLoader }
+);
+const AdminAiAssistantWidget = dynamic(
+  () => import("@/components/admin/AdminAiAssistantWidget").then((m) => m.AdminAiAssistantWidget),
+  { ssr: false }
+);
+const AiPricingProfitManager = dynamic(
+  () => import("@/components/admin/AiPricingProfitManager").then((m) => m.AiPricingProfitManager),
+  { ssr: false, loading: TabLoader }
+);
+const AdminLiveNotificationPopup = dynamic(
+  () => import("@/components/admin/AdminNotificationsCenter").then((m) => m.AdminLiveNotificationPopup),
+  { ssr: false }
+);
+const AdminNotificationsDashboard = dynamic(
+  () => import("@/components/admin/AdminNotificationsCenter").then((m) => m.AdminNotificationsDashboard),
+  { ssr: false, loading: TabLoader }
+);
 
 export default function AdminPortalPage() {
   const router = useRouter();

@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowRight,
@@ -93,6 +94,19 @@ const DEPT_THUMBNAILS: Record<string, string> = {
 export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData | null }) {
   const [slideIdx, setSlideIdx] = useState(0);
   const queryClient = useQueryClient();
+  const seededRef = useRef(false);
+
+  // Synchronously seed shared Navbar/Footer queries from SSR/ISR BFF payload on first render
+  // to prevent duplicate startup /settings and /categories requests.
+  if (initialBff && !seededRef.current) {
+    seededRef.current = true;
+    if (initialBff.settings && !queryClient.getQueryData(["public-settings"])) {
+      queryClient.setQueryData(["public-settings"], initialBff.settings);
+    }
+    if (initialBff.categories && !queryClient.getQueryData(["categories"])) {
+      queryClient.setQueryData(["categories"], { categories: initialBff.categories });
+    }
+  }
 
   useEffect(() => {
     if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
@@ -110,7 +124,7 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
     queryFn: () => apiFetch("/bff/storefront"),
     initialData: initialBff ?? undefined,
     initialDataUpdatedAt: initialBff ? Date.now() : undefined,
-    staleTime: 30_000,
+    staleTime: 120_000,
   });
 
   // Seed shared Navbar/Footer queries from the single BFF payload to eliminate duplicate API round-trips
@@ -177,15 +191,15 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
             </div>
 
             <div className="lg:col-span-5 flex justify-center">
-              <div className="w-64 h-64 sm:w-80 sm:h-80 rounded-3xl bg-white p-3 shadow-2xl overflow-hidden">
-                <img
+              <div className="relative w-64 h-64 sm:w-80 sm:h-80 rounded-3xl bg-white p-3 shadow-2xl overflow-hidden">
+                <Image
                   src={slide.image}
                   alt={slide.title}
-                  width={320}
-                  height={320}
-                  loading="eager"
-                  fetchPriority="high"
-                  className="w-full h-full object-contain rounded-2xl"
+                  fill
+                  sizes="(max-width: 640px) 256px, 320px"
+                  priority={slideIdx === 0}
+                  quality={80}
+                  className="object-contain p-3 rounded-2xl"
                 />
               </div>
             </div>
@@ -298,8 +312,12 @@ export function HomePageClient({ initialBff }: { initialBff?: StorefrontBffData 
                   href={`/categories/${cat.slug}`}
                   className="group bg-white rounded-2xl border border-slate-200/80 p-4 shadow-sm hover:shadow-md hover:border-[#2563EB]/50 transition flex items-center gap-3.5"
                 >
-                  <div className="w-16 h-16 rounded-xl bg-[#F7F9FC] border border-slate-100 overflow-hidden shrink-0 p-1">
-                    <img src={thumb} alt={cat.name} width={64} height={64} className="w-full h-full object-contain" loading="lazy" />
+                  <div className="relative w-16 h-16 rounded-xl bg-[#F7F9FC] border border-slate-100 overflow-hidden shrink-0 p-1">
+                    {thumb.endsWith(".svg") ? (
+                      <img src={thumb} alt={cat.name} width={64} height={64} className="w-full h-full object-contain" loading="lazy" />
+                    ) : (
+                      <Image src={thumb} alt={cat.name} width={64} height={64} sizes="64px" quality={75} className="w-full h-full object-contain" />
+                    )}
                   </div>
                   <div className="min-w-0">
                     <h3 className="font-bold text-sm text-[#153E75] group-hover:text-[#2563EB] line-clamp-2">{cat.name}</h3>

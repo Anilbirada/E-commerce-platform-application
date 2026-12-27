@@ -4,7 +4,6 @@ import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { Navbar } from "@/components/Navbar";
 import { Footer } from "@/components/Footer";
-import { FloatingSupportDock } from "@/components/FloatingSupportDock";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -58,12 +57,15 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${inter.variable} ${plusJakarta.variable}`}>
+      <head>
+        <link rel="preconnect" href="https://e-commerce-platform-application-uzj0.onrender.com" crossOrigin="anonymous" />
+        <link rel="dns-prefetch" href="https://e-commerce-platform-application-uzj0.onrender.com" />
+      </head>
       <body className="font-sans antialiased min-h-screen flex flex-col">
         <Providers>
           <Navbar />
           <main className="flex-1">{children}</main>
           <Footer />
-          <FloatingSupportDock />
         </Providers>
       </body>
     </html>

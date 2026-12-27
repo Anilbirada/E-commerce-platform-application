@@ -3,7 +3,7 @@ import { HomePageClient, type StorefrontBffData } from "@/components/HomePageCli
 
 // ISR: Vercel Edge caches the pre-rendered storefront HTML for 30s and serves stale-while-revalidate,
 // giving customers sub-second initial load even if the upstream Render backend is cold-starting.
-export const revalidate = 30;
+export const revalidate = 120;
 
 async function fetchInitialStorefront(): Promise<StorefrontBffData | null> {
   const apiBase = process.env.NEXT_PUBLIC_API_URL;
@@ -14,7 +14,7 @@ async function fetchInitialStorefront(): Promise<StorefrontBffData | null> {
   const timer = setTimeout(() => controller.abort(), 8000);
   try {
     const res = await fetch(`${apiBase}/bff/storefront`, {
-      next: { revalidate: 30 },
+      next: { revalidate: 120 },
       signal: controller.signal,
     });
     if (!res.ok) return null;
