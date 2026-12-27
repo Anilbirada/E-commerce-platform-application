@@ -1,7 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Optional
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, Numeric, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 from app.core.database import Base
 from app.models.base import TimestampMixin, utcnow
@@ -107,9 +107,34 @@ class BengaluruLocality(Base, TimestampMixin):
     id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
     zone_id: Mapped[int] = mapped_column(ForeignKey("bengaluru_zones.id", ondelete="RESTRICT"), nullable=False, index=True)
     locality_name: Mapped[str] = mapped_column(String(150), nullable=False, index=True)
+    alternative_names: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     locality_code: Mapped[str] = mapped_column(String(64), unique=True, index=True, nullable=False)
     pincode: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
     additional_pincodes: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)  # comma-separated extra PINs if applicable
     verification_status: Mapped[str] = mapped_column(String(32), default="verified", nullable=False)
     data_source: Mapped[str] = mapped_column(String(200), default="India Post / BBMP Bengaluru Directory", nullable=False)
+    store_delivery_enabled: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    last_verified_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
+
+class BengaluruPincodeMapping(Base, TimestampMixin):
+    """Normalized many-to-many / one-to-many mapping between Bengaluru localities and India Post PIN codes."""
+
+    __tablename__ = "bengaluru_pincode_mappings"
+    __table_args__ = (
+        UniqueConstraint("locality_id", "pin_code", "post_office_name", name="uq_blr_loc_pin_po"),
+    )
+
+    id: Mapped[int] = mapped_column(primary_key=True, autoincrement=True)
+    locality_id: Mapped[int] = mapped_column(ForeignKey("bengaluru_localities.id", ondelete="CASCADE"), nullable=False, index=True)
+    pin_code: Mapped[str] = mapped_column(String(12), nullable=False, index=True)
+    post_office_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    district: Mapped[str] = mapped_column(String(100), default="Bengaluru Urban", nullable=False)
+    state: Mapped[str] = mapped_column(String(100), default="Karnataka", nullable=False)
+    taluk: Mapped[Optional[str]] = mapped_column(String(100), nullable=True)
+    postal_delivery_status: Mapped[str] = mapped_column(String(32), default="Delivery", nullable=False)
+    store_serviceable: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    verification_source: Mapped[str] = mapped_column(String(200), default="India Post Bengaluru Directory", nullable=False)
+    last_verified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow, nullable=False)

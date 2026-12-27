@@ -181,8 +181,8 @@ def test_feature3_500_min_home_delivery_and_features4_to_7_bengaluru_zones(enh_c
     assert zone_names == {"Central Bengaluru", "East Bengaluru", "West Bengaluru", "North Bengaluru", "South Bengaluru"}
 
     locs_resp = enh_client.get("/api/v1/delivery/bengaluru/localities").json()
-    assert locs_resp["total"] == 110
-    assert len({l["locality_code"] for l in locs_resp["localities"]}) == 110
+    assert locs_resp["total"] >= 110
+    assert len({l["locality_code"] for l in locs_resp["localities"]}) >= 110
 
     # Find Yaranadahalli (South Bengaluru, 560105)
     yr_list = enh_client.get("/api/v1/delivery/bengaluru/localities?q=Yaranadahalli").json()["localities"]

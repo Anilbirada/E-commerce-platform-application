@@ -11,12 +11,19 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
+from app.core.delivery_service import (
+    check_pin_serviceability,
+    get_locality_allowed_pins,
+    is_valid_pin_format,
+    validate_full_delivery_address,
+)
 from app.core.deps import get_current_user, record_audit_log, require_permissions, require_roles
-from app.models.auth import User
+from app.models.auth import AuditLog, User
 from app.models.b2b_support import BulkQuotationRequest, Quotation, QuotationItem
 from app.models.customer import BusinessProfile
 from app.models.delivery import (
     BengaluruLocality,
+    BengaluruPincodeMapping,
     BengaluruZone,
     DeliveryArea,
     DeliveryAssignment,
@@ -170,44 +177,54 @@ import re
 
 
 @router.get("/delivery/check/{pin_code}")
-def check_pincode_serviceability(pin_code: str, db: Session = Depends(get_db)):
+def check_pincode_serviceability(
+    pin_code: str,
+    order_amount: Optional[float] = Query(None, ge=0),
+    zone_id: Optional[int] = Query(None),
+    locality_id: Optional[int] = Query(None),
+    db: Session = Depends(get_db),
+):
     pin = pin_code.strip()
-    if not re.fullmatch(r"[1-9][0-9]{5}", pin):
+    if not is_valid_pin_format(pin):
         raise HTTPException(status_code=400, detail="Please enter a valid 6-digit PIN code.")
-    area = db.execute(select(DeliveryArea).where(DeliveryArea.pin_code == pin, DeliveryArea.is_serviceable == True)).scalar_one_or_none()
-    if not area:
-        return {
-            "valid_format": True,
-            "pin_code": pin,
-            "serviceable": False,
-            "store_pickup_available": True,
-            "message": "Unable to deliver the product to this location. Please change the PIN code.",
-        }
-    zone = db.get(ShippingZone, area.zone_id)
-    ds = db.execute(select(DeliverySetting)).scalar_one_or_none()
-    min_order_val = float(ds.minimum_order_value) if ds else 500.0
-    free_enabled = ds.free_delivery_enabled if ds else True
-    configured_charge = float(ds.delivery_charge) if ds else 0.0
-    effective_charge = 0.0 if free_enabled else configured_charge
-    return {
-        "valid_format": True,
-        "pin_code": area.pin_code,
-        "serviceable": True,
-        "area_name": area.area_name,
-        "city": area.city,
-        "cod_available": area.cod_available,
-        "express_available": area.express_available,
-        "base_charge": effective_charge,
-        "minimum_order_value": min_order_val,
-        "free_delivery_enabled": free_enabled,
-        "free_shipping_above": min_order_val if free_enabled else None,
-        "estimated_days": f"{zone.estimated_days_min}-{zone.estimated_days_max} days" if zone else "1-2 days",
-        "message": (
-            f"FREE Home Delivery on orders ₹{int(min_order_val)}+ (or Free Store Pickup at Yaranadahalli)."
-            if free_enabled
-            else f"Delivery available (₹{effective_charge:.0f} delivery charge)."
-        ),
-    }
+    return check_pin_serviceability(
+        db,
+        pin,
+        order_amount=order_amount,
+        zone_id=zone_id,
+        locality_id=locality_id,
+    )
+
+
+class FullAddressValidateIn(BaseModel):
+    city: str = "Bengaluru"
+    pin_code: str
+    zone_id: Optional[int] = None
+    locality_id: Optional[int] = None
+    order_amount: Optional[float] = None
+
+
+@router.post("/delivery/validate-address")
+def validate_delivery_address_endpoint(payload: FullAddressValidateIn, db: Session = Depends(get_db)):
+    res = validate_full_delivery_address(
+        db,
+        city=payload.city,
+        pin_code=payload.pin_code,
+        zone_id=payload.zone_id,
+        locality_id=payload.locality_id,
+        order_amount=payload.order_amount,
+    )
+    if not res["valid"]:
+        raise HTTPException(status_code=400, detail=res["error"])
+    return res
+
+
+@router.get("/delivery/bengaluru/pincodes/{pin_code}")
+def get_post_offices_for_pincode(pin_code: str, db: Session = Depends(get_db)):
+    pin = pin_code.strip()
+    if not is_valid_pin_format(pin):
+        raise HTTPException(status_code=400, detail="Please enter a valid 6-digit PIN code.")
+    return check_pin_serviceability(db, pin)
 
 
 class DeliveryAreaCreate(BaseModel):
@@ -391,7 +408,9 @@ def list_bengaluru_localities(
         stmt = stmt.where(
             or_(
                 BengaluruLocality.locality_name.ilike(term),
+                BengaluruLocality.alternative_names.ilike(term),
                 BengaluruLocality.pincode.ilike(term),
+                BengaluruLocality.additional_pincodes.ilike(term),
                 BengaluruLocality.locality_code.ilike(term),
             )
         )
@@ -405,11 +424,13 @@ def list_bengaluru_localities(
                 "zone_id": l.zone_id,
                 "zone_name": zones_by_id[l.zone_id].zone_name if l.zone_id in zones_by_id else None,
                 "locality_name": l.locality_name,
+                "alternative_names": l.alternative_names,
                 "locality_code": l.locality_code,
                 "pincode": l.pincode,
                 "additional_pincodes": [p.strip() for p in (l.additional_pincodes or "").split(",") if p.strip()],
                 "verification_status": l.verification_status,
                 "data_source": l.data_source,
+                "store_delivery_enabled": l.store_delivery_enabled,
                 "is_active": l.is_active,
             }
             for l in locs
@@ -445,19 +466,22 @@ class BengaluruValidateIn(BaseModel):
 
 @router.post("/delivery/bengaluru/validate")
 def validate_bengaluru_location(payload: BengaluruValidateIn, db: Session = Depends(get_db)):
-    loc = db.get(BengaluruLocality, payload.locality_id)
-    if not loc or not loc.is_active:
-        raise HTTPException(status_code=400, detail="Selected Bengaluru locality is invalid or inactive.")
-    if loc.zone_id != payload.zone_id:
-        raise HTTPException(status_code=400, detail="Selected locality does not belong to the chosen Bengaluru zone.")
-    pin = payload.pincode.strip()
-    if pin not in _allowed_pins(loc):
-        raise HTTPException(
-            status_code=400,
-            detail=f"PIN code '{pin}' does not match {loc.locality_name} (expected {', '.join(sorted(_allowed_pins(loc)))}).",
-        )
-    zone = db.get(BengaluruZone, loc.zone_id)
-    return {"valid": True, "zone_name": zone.zone_name if zone else None, "locality_name": loc.locality_name, "pincode": pin}
+    res = validate_full_delivery_address(
+        db,
+        city="Bengaluru",
+        pin_code=payload.pincode,
+        zone_id=payload.zone_id,
+        locality_id=payload.locality_id,
+    )
+    if not res["valid"]:
+        raise HTTPException(status_code=400, detail=res["error"])
+    return {
+        "valid": True,
+        "zone_name": res.get("zone_name"),
+        "locality_name": res.get("locality_name"),
+        "pincode": res.get("pin_code"),
+        "post_office_name": res.get("post_office_name"),
+    }
 
 
 class LocalityCreateIn(BaseModel):
@@ -596,3 +620,214 @@ async def admin_import_localities_csv(
     record_audit_log(db, admin.id, "locality.import_csv", "bengaluru_locality", "bulk", {"created": created, "updated": updated}, request)
     db.commit()
     return {"created": created, "updated": updated}
+
+
+# ---------- Admin PIN-Code Mapping CRUD & Audit History ----------
+
+class PincodeMappingCreateIn(BaseModel):
+    locality_id: int
+    pin_code: str
+    post_office_name: str
+    district: str = "Bengaluru Urban"
+    state: str = "Karnataka"
+    taluk: Optional[str] = None
+    postal_delivery_status: str = "Delivery"
+    store_serviceable: bool = True
+    verification_source: str = "Admin Verified"
+    reason: Optional[str] = None
+
+
+class PincodeMappingUpdateIn(BaseModel):
+    post_office_name: Optional[str] = None
+    postal_delivery_status: Optional[str] = None
+    store_serviceable: Optional[bool] = None
+    is_active: Optional[bool] = None
+    verification_source: Optional[str] = None
+    reason: Optional[str] = None
+
+
+@router.get("/delivery/admin/pincode-mappings")
+def admin_list_pincode_mappings(
+    q: Optional[str] = Query(None),
+    zone_id: Optional[int] = Query(None),
+    pin_code: Optional[str] = Query(None),
+    serviceable_only: bool = Query(False),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("delivery:manage")),
+):
+    stmt = (
+        select(BengaluruPincodeMapping, BengaluruLocality, BengaluruZone)
+        .join(BengaluruLocality, BengaluruPincodeMapping.locality_id == BengaluruLocality.id)
+        .join(BengaluruZone, BengaluruLocality.zone_id == BengaluruZone.id)
+        .order_by(BengaluruPincodeMapping.pin_code, BengaluruLocality.locality_name)
+    )
+    if zone_id is not None:
+        stmt = stmt.where(BengaluruLocality.zone_id == zone_id)
+    if pin_code and pin_code.strip():
+        stmt = stmt.where(BengaluruPincodeMapping.pin_code == pin_code.strip())
+    if serviceable_only:
+        stmt = stmt.where(BengaluruPincodeMapping.store_serviceable == True, BengaluruPincodeMapping.is_active == True)
+    if q and q.strip():
+        term = f"%{q.strip()}%"
+        stmt = stmt.where(
+            or_(
+                BengaluruPincodeMapping.pin_code.ilike(term),
+                BengaluruPincodeMapping.post_office_name.ilike(term),
+                BengaluruLocality.locality_name.ilike(term),
+                BengaluruLocality.alternative_names.ilike(term),
+            )
+        )
+    rows = db.execute(stmt).all()
+    return {
+        "total": len(rows),
+        "mappings": [
+            {
+                "id": m.id,
+                "locality_id": loc.id,
+                "locality_name": loc.locality_name,
+                "alternative_names": loc.alternative_names,
+                "zone_id": z.id,
+                "zone_name": z.zone_name,
+                "zone_code": z.zone_code,
+                "pin_code": m.pin_code,
+                "post_office_name": m.post_office_name,
+                "district": m.district,
+                "state": m.state,
+                "taluk": m.taluk,
+                "postal_delivery_status": m.postal_delivery_status,
+                "store_serviceable": m.store_serviceable,
+                "is_active": m.is_active,
+                "verification_source": m.verification_source,
+                "last_verified_at": m.last_verified_at,
+            }
+            for m, loc, z in rows
+        ],
+    }
+
+
+@router.post("/delivery/admin/pincode-mappings", status_code=status.HTTP_201_CREATED)
+def admin_create_pincode_mapping(
+    payload: PincodeMappingCreateIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("delivery:manage")),
+):
+    loc = db.get(BengaluruLocality, payload.locality_id)
+    if not loc:
+        raise HTTPException(status_code=404, detail="Locality not found.")
+    pin = payload.pin_code.strip()
+    if not is_valid_pin_format(pin):
+        raise HTTPException(status_code=400, detail="Please enter a valid 6-digit PIN code.")
+    po = payload.post_office_name.strip()
+    dup = db.execute(
+        select(BengaluruPincodeMapping).where(
+            BengaluruPincodeMapping.locality_id == loc.id,
+            BengaluruPincodeMapping.pin_code == pin,
+            BengaluruPincodeMapping.post_office_name == po,
+        )
+    ).scalar_one_or_none()
+    if dup:
+        raise HTTPException(status_code=409, detail="This locality, PIN code, and post office mapping already exists.")
+    m = BengaluruPincodeMapping(
+        locality_id=loc.id,
+        pin_code=pin,
+        post_office_name=po,
+        district=payload.district.strip() or "Bengaluru Urban",
+        state=payload.state.strip() or "Karnataka",
+        taluk=payload.taluk.strip() if payload.taluk else None,
+        postal_delivery_status=payload.postal_delivery_status,
+        store_serviceable=payload.store_serviceable,
+        is_active=True,
+        verification_source=payload.verification_source.strip() or "Admin Verified",
+        last_verified_at=datetime.now(timezone.utc),
+    )
+    db.add(m)
+    db.flush()
+    record_audit_log(
+        db,
+        admin.id,
+        "pincode_mapping.create",
+        "bengaluru_pincode_mapping",
+        str(m.id),
+        {"locality_id": loc.id, "locality_name": loc.locality_name, "pin_code": pin, "post_office_name": po, "reason": payload.reason},
+        request,
+    )
+    db.commit()
+    db.refresh(m)
+    return {"id": m.id, "locality_id": loc.id, "pin_code": m.pin_code, "post_office_name": m.post_office_name, "store_serviceable": m.store_serviceable}
+
+
+@router.patch("/delivery/admin/pincode-mappings/{mapping_id}")
+def admin_update_pincode_mapping(
+    mapping_id: int,
+    payload: PincodeMappingUpdateIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("delivery:manage")),
+):
+    m = db.get(BengaluruPincodeMapping, mapping_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="PIN code mapping not found.")
+    updates = payload.model_dump(exclude_unset=True)
+    reason = updates.pop("reason", None)
+    prev = {k: getattr(m, k) for k in updates.keys()}
+    for k, v in updates.items():
+        setattr(m, k, v)
+    m.last_verified_at = datetime.now(timezone.utc)
+    record_audit_log(
+        db,
+        admin.id,
+        "pincode_mapping.update",
+        "bengaluru_pincode_mapping",
+        str(m.id),
+        {"previous": prev, "new": updates, "pin_code": m.pin_code, "reason": reason},
+        request,
+    )
+    db.commit()
+    return {"id": m.id, "pin_code": m.pin_code, "store_serviceable": m.store_serviceable, "is_active": m.is_active}
+
+
+@router.delete("/delivery/admin/pincode-mappings/{mapping_id}")
+def admin_delete_pincode_mapping(
+    mapping_id: int,
+    reason: Optional[str] = Query(None),
+    request: Request = None,
+    db: Session = Depends(get_db),
+    admin: User = Depends(require_permissions("delivery:manage")),
+):
+    m = db.get(BengaluruPincodeMapping, mapping_id)
+    if not m:
+        raise HTTPException(status_code=404, detail="PIN code mapping not found.")
+    snap = {"locality_id": m.locality_id, "pin_code": m.pin_code, "post_office_name": m.post_office_name, "reason": reason}
+    db.delete(m)
+    record_audit_log(db, admin.id, "pincode_mapping.delete", "bengaluru_pincode_mapping", str(mapping_id), snap, request)
+    db.commit()
+    return {"deleted": True, "id": mapping_id}
+
+
+@router.get("/delivery/admin/audit-history")
+def admin_delivery_audit_history(
+    limit: int = Query(50, ge=1, le=200),
+    db: Session = Depends(get_db),
+    _: User = Depends(require_permissions("delivery:manage")),
+):
+    logs = db.execute(
+        select(AuditLog)
+        .where(AuditLog.resource_type.in_(["bengaluru_locality", "bengaluru_pincode_mapping", "delivery_settings"]))
+        .order_by(AuditLog.id.desc())
+        .limit(limit)
+    ).scalars().all()
+    return {
+        "history": [
+            {
+                "id": l.id,
+                "actor_id": l.actor_user_id,
+                "action": l.action,
+                "entity_type": l.resource_type,
+                "entity_id": l.resource_id,
+                "details": l.details,
+                "created_at": l.created_at,
+            }
+            for l in logs
+        ]
+    }

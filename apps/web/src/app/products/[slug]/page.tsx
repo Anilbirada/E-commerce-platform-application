@@ -117,17 +117,24 @@ export default function ProductDetailPage() {
   });
 
   const [pinError, setPinError] = useState("");
+  const [selectedPinLocalityId, setSelectedPinLocalityId] = useState<string>("");
   const checkPin = async () => {
     const cleaned = pinCode.trim();
     setPinError("");
     setPinResult(null);
+    setSelectedPinLocalityId("");
     if (!/^[1-9][0-9]{5}$/.test(cleaned)) {
       setPinError("Please enter a valid 6-digit PIN code.");
       return;
     }
     try {
-      const res = await apiFetch(`/delivery/check/${cleaned}`);
+      const orderAmt = Number(price || 0) * quantity;
+      const qs = orderAmt > 0 ? `?order_amount=${encodeURIComponent(String(orderAmt))}` : "";
+      const res = await apiFetch(`/delivery/check/${cleaned}${qs}`);
       setPinResult(res);
+      if (res?.matches?.length > 0) {
+        setSelectedPinLocalityId(String(res.matches[0].locality_id));
+      }
     } catch (err: any) {
       setPinError(err.message || "Please enter a valid 6-digit PIN code.");
     }
@@ -365,10 +372,18 @@ export default function ProductDetailPage() {
               <div className="flex gap-2">
                 <input
                   type="text"
+                  inputMode="numeric"
                   maxLength={6}
                   value={pinCode}
-                  onChange={(e) => setPinCode(e.target.value)}
-                  placeholder="PIN code"
+                  onChange={(e) => setPinCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      checkPin();
+                    }
+                  }}
+                  placeholder="Enter 6-digit PIN (e.g. 560001)"
+                  aria-label="Enter 6-digit delivery PIN code"
                   className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-slate-200 text-xs"
                 />
                 <Button size="sm" variant="outline" onClick={checkPin}>Check</Button>
@@ -379,23 +394,60 @@ export default function ProductDetailPage() {
                 </p>
               )}
               {pinResult && (
-                <p
-                  className={`text-[11px] flex items-start gap-1 font-medium ${
-                    pinResult.serviceable ? "text-emerald-700" : "text-brand-error"
+                <div
+                  className={`p-3 rounded-xl border text-[11px] space-y-1.5 ${
+                    pinResult.serviceable
+                      ? "bg-emerald-50/70 border-emerald-200 text-emerald-900"
+                      : "bg-red-50/70 border-red-200 text-red-800"
                   }`}
                 >
-                  <CheckCircle2
-                    className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
-                      pinResult.serviceable ? "text-brand-success" : "text-brand-error"
-                    }`}
-                  />
-                  <span>
-                    {pinResult.serviceable
-                      ? pinResult.message ||
-                        `Delivery available (${pinResult.area_name}, ${pinResult.city} • ${pinResult.estimated_days}${pinResult.free_delivery_enabled ? ` • FREE delivery on orders ≥ ₹${pinResult.minimum_order_value || 500}` : ""})`
-                      : pinResult.message}
-                  </span>
-                </p>
+                  <div className="flex items-start gap-1.5 font-bold">
+                    <CheckCircle2
+                      className={`w-3.5 h-3.5 shrink-0 mt-0.5 ${
+                        pinResult.serviceable ? "text-emerald-600" : "text-red-600"
+                      }`}
+                    />
+                    <span>
+                      {pinResult.serviceable
+                        ? "✓ Great! Delivery is available at your Bengaluru location."
+                        : pinResult.message}
+                    </span>
+                  </div>
+                  {pinResult.serviceable && (
+                    <>
+                      {Array.isArray(pinResult.matches) && pinResult.matches.length > 1 ? (
+                        <div className="space-y-1">
+                          <label className="block text-[10px] font-semibold text-emerald-800">
+                            Multiple localities mapped to PIN {pinResult.pin_code} — select yours:
+                          </label>
+                          <select
+                            value={selectedPinLocalityId}
+                            onChange={(e) => setSelectedPinLocalityId(e.target.value)}
+                            className="w-full px-2.5 py-1.5 rounded-lg border border-emerald-300 bg-white text-[11px] font-semibold text-brand-navy"
+                          >
+                            {pinResult.matches.map((m: any) => (
+                              <option key={`${m.locality_id}-${m.post_office_name}`} value={String(m.locality_id)}>
+                                {m.locality_name} ({m.zone_name}) — {m.post_office_name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-emerald-800">
+                          <strong>{pinResult.locality_name || pinResult.area_name}</strong>
+                          {pinResult.zone_name ? ` • ${pinResult.zone_name}` : ""}
+                          {pinResult.post_office_name ? ` • ${pinResult.post_office_name}` : ""}
+                          {pinResult.estimated_days ? ` • Est. ${pinResult.estimated_days}` : ""}
+                        </div>
+                      )}
+                      <div className="text-[11px] text-slate-700 pt-0.5 border-t border-emerald-200/70">
+                        {pinResult.order_eligible_for_home_delivery === false
+                          ? `Delivery is available in your area for orders of ₹${Number(pinResult.minimum_order_value || 500).toLocaleString("en-IN")} or more. You can also choose Free Store Pickup at Yaranadahalli.`
+                          : `FREE Home Delivery on orders ₹${Number(pinResult.minimum_order_value || 500).toLocaleString("en-IN")}+ • Free Store Pickup available.`}
+                      </div>
+                    </>
+                  )}
+                </div>
               )}
             </div>
 

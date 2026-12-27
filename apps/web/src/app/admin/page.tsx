@@ -24,6 +24,7 @@ import {
   CategorySubcategoryManagerPanel,
   DeliveryPolicyAndZonesPanel,
 } from "@/components/admin/BrandAndCategoryManagers";
+import { BengaluruPincodeMappingsPanel } from "@/components/admin/BengaluruPincodeMappingsPanel";
 import { StoreSettingsManager } from "@/components/admin/StoreSettingsManager";
 import { AdminAiAssistantWidget } from "@/components/admin/AdminAiAssistantWidget";
 import { AiPricingProfitManager } from "@/components/admin/AiPricingProfitManager";
@@ -1050,6 +1051,7 @@ export default function AdminPortalPage() {
       {tab === "delivery" && (
         <div className="space-y-6">
           <DeliveryPolicyAndZonesPanel />
+          <BengaluruPincodeMappingsPanel />
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
           <Card className="lg:col-span-5 p-6 space-y-4">
             <h2 className="font-bold text-lg text-brand-navy">Add Serviceable PIN Code</h2>

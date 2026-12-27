@@ -234,8 +234,15 @@ export function BengaluruAddressSelector({
                             }
                             className="flex items-center justify-between px-3 py-2 rounded-lg hover:bg-blue-50 text-left text-xs font-semibold text-[#153E75] border border-transparent hover:border-blue-200 transition"
                           >
-                            <span className="truncate">{loc.locality_name}</span>
-                            <span className="font-mono text-[11px] text-slate-500 shrink-0 ml-2">{loc.pincode}</span>
+                            <span className="truncate">
+                              {loc.locality_name}
+                              {loc.alternative_names ? (
+                                <span className="text-[10px] text-slate-400 font-normal"> ({loc.alternative_names.split(",")[0]})</span>
+                              ) : null}
+                            </span>
+                            <span className="font-mono text-[11px] text-slate-500 shrink-0 ml-2">
+                              {loc.pincode}{loc.additional_pincodes?.length ? `, ${loc.additional_pincodes.join(", ")}` : ""}
+                            </span>
                           </button>
                         ))
                       )}

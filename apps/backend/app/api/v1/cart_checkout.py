@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.database import get_db
+from app.core.delivery_service import validate_full_delivery_address
 from app.core.deps import get_current_user, get_current_user_optional, require_permissions
 from app.models.auth import User
 from app.models.catalogue import Product, ProductVariant
@@ -467,23 +468,33 @@ def place_order(
             ),
         )
 
-    # Feature 4 & 5: Authoritative Bengaluru zone-locality-PIN validation on checkout
+    # Authoritative Centralized Bengaluru & PIN-Code Validation on Checkout
     shipping_snap = dict(payload.shipping_address or {})
-    if payload.fulfilment_type == "home_delivery" and shipping_snap.get("locality_id"):
-        loc = db.get(BengaluruLocality, int(shipping_snap["locality_id"]))
-        if not loc or not loc.is_active:
-            raise HTTPException(status_code=400, detail="Selected Bengaluru locality is invalid or inactive.")
-        if shipping_snap.get("zone_id") and int(shipping_snap["zone_id"]) != loc.zone_id:
-            raise HTTPException(status_code=400, detail="Selected locality does not belong to the chosen Bengaluru zone.")
+    if payload.fulfilment_type == "home_delivery":
         pin = str(shipping_snap.get("pin_code") or shipping_snap.get("pincode") or "").strip()
-        allowed = {loc.pincode.strip()} | {p.strip() for p in (loc.additional_pincodes or "").split(",") if p.strip()}
-        if pin and pin not in allowed:
-            raise HTTPException(status_code=400, detail=f"PIN code '{pin}' does not match {loc.locality_name}.")
-        zone = db.get(BengaluruZone, loc.zone_id)
-        shipping_snap["zone_id"] = loc.zone_id
-        shipping_snap["zone_name"] = zone.zone_name if zone else None
-        shipping_snap["locality_name"] = loc.locality_name
-        shipping_snap["pin_code"] = pin or loc.pincode
+        city = str(shipping_snap.get("city") or "Bengaluru").strip()
+        loc_id = int(shipping_snap["locality_id"]) if shipping_snap.get("locality_id") else None
+        zone_id = int(shipping_snap["zone_id"]) if shipping_snap.get("zone_id") else None
+        if loc_id is not None or pin:
+            val = validate_full_delivery_address(
+                db,
+                city=city,
+                pin_code=pin or (db.get(BengaluruLocality, loc_id).pincode if loc_id and db.get(BengaluruLocality, loc_id) else ""),
+                zone_id=zone_id,
+                locality_id=loc_id,
+                order_amount=float(totals["eligible_subtotal"]),
+            )
+            if not val["valid"]:
+                raise HTTPException(status_code=400, detail=val["error"])
+            if val.get("zone_id"):
+                shipping_snap["zone_id"] = val["zone_id"]
+                shipping_snap["zone_name"] = val.get("zone_name")
+            if val.get("locality_id"):
+                shipping_snap["locality_id"] = val["locality_id"]
+                shipping_snap["locality_name"] = val.get("locality_name")
+            if val.get("post_office_name"):
+                shipping_snap["post_office_name"] = val["post_office_name"]
+            shipping_snap["pin_code"] = val.get("pin_code") or pin
 
     # Transactional inventory reservation with row-level lock
     primary_loc = db.execute(

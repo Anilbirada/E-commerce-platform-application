@@ -100,12 +100,20 @@ export default function CheckoutPage() {
         setError("Please select your Bengaluru Zone and Locality before placing a Home Delivery order.");
         return;
       }
-      if (!isBlr) {
-        const pinCheck = await validatePinCode(address.pin_code);
-        if (!pinCheck || !pinCheck.serviceable) {
-          setError(pinCheck?.message || "Please enter a valid 6-digit PIN code.");
-          return;
-        }
+      try {
+        await apiFetch("/delivery/validate-address", {
+          method: "POST",
+          body: JSON.stringify({
+            city: address.city,
+            pin_code: address.pin_code,
+            zone_id: address.zone_id || null,
+            locality_id: address.locality_id || null,
+            order_amount: Number(cart?.eligible_subtotal ?? cart?.subtotal ?? 0),
+          }),
+        });
+      } catch (valErr: any) {
+        setError(valErr.message || "Delivery address validation failed. Please check your locality and PIN code.");
+        return;
       }
     }
 
