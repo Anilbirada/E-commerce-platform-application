@@ -671,6 +671,7 @@ def list_products(
             Product.name.ilike(term),
             Product.sku.ilike(term),
             Product.short_description.ilike(term),
+            Product.pack_size.ilike(term),
             Product.model_number.ilike(term),
         ]
         if brand_ids:
@@ -738,6 +739,16 @@ def list_products(
         stmt = stmt.order_by(Product.created_at.desc())
     elif sort == "rating":
         stmt = stmt.order_by(Product.rating_avg.desc())
+    elif sort == "popular":
+        stmt = stmt.order_by(Product.is_trending.desc(), Product.is_featured.desc(), Product.rating_count.desc(), Product.id.desc())
+    elif sort == "discount":
+        stmt = stmt.order_by(
+            case(
+                (Product.mrp > Product.selling_price, (Product.mrp - Product.selling_price) / func.nullif(Product.mrp, 0)),
+                else_=0,
+            ).desc(),
+            Product.id.desc(),
+        )
     else:
         stmt = stmt.order_by(Product.id.desc())
 

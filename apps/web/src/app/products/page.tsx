@@ -14,6 +14,8 @@ function ProductsContent() {
   const searchParams = useSearchParams();
   const q = searchParams.get("q") || "";
   const urlCat = searchParams.get("category") || searchParams.get("category_slug") || "";
+  const urlBrand = searchParams.get("brand_id") || "";
+  const urlInStock = searchParams.get("in_stock") === "true";
   const urlSort = searchParams.get("sort") || "relevance";
   const urlMaxPrice = searchParams.get("max_price") || "";
   const urlPage = Math.max(1, Number(searchParams.get("page") || "1") || 1);
@@ -21,23 +23,38 @@ function ProductsContent() {
   const [page, setPage] = useState(urlPage);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [selectedCategory, setSelectedCategory] = useState(urlCat);
+  const [selectedBrand, setSelectedBrand] = useState(urlBrand);
+  const [inStockOnly, setInStockOnly] = useState(urlInStock);
   const [maxPrice, setMaxPrice] = useState(urlMaxPrice);
 
   useEffect(() => {
     setSelectedCategory(urlCat);
+    setSelectedBrand(urlBrand);
+    setInStockOnly(urlInStock);
     setSort(urlSort);
     setMaxPrice(urlMaxPrice);
     setPage(urlPage);
-  }, [urlCat, q, urlSort, urlMaxPrice, urlPage]);
+  }, [urlCat, q, urlBrand, urlInStock, urlSort, urlMaxPrice, urlPage]);
 
-  const syncUrl = (next: { category?: string; maxPrice?: string; sort?: string; page?: number }) => {
+  const { data: brandsData } = useQuery({
+    queryKey: ["public-brands"],
+    queryFn: () => apiFetch("/brands"),
+    staleTime: 5 * 60_000,
+  });
+  const brands = (brandsData?.brands || []).filter((b: any) => (b.product_count || 0) > 0);
+
+  const syncUrl = (next: { category?: string; brand?: string; inStock?: boolean; maxPrice?: string; sort?: string; page?: number }) => {
     const nextCat = next.category !== undefined ? next.category : selectedCategory;
+    const nextBrand = next.brand !== undefined ? next.brand : selectedBrand;
+    const nextInStock = next.inStock !== undefined ? next.inStock : inStockOnly;
     const nextMax = next.maxPrice !== undefined ? next.maxPrice : maxPrice;
     const nextSort = next.sort !== undefined ? next.sort : sort;
     const nextPage = next.page !== undefined ? next.page : page;
     const nextParams = new URLSearchParams();
     if (q) nextParams.set("q", q);
     if (nextCat) nextParams.set("category_slug", nextCat);
+    if (nextBrand) nextParams.set("brand_id", nextBrand);
+    if (nextInStock) nextParams.set("in_stock", "true");
     if (nextMax) nextParams.set("max_price", nextMax);
     if (nextSort && nextSort !== "relevance") nextParams.set("sort", nextSort);
     if (nextPage > 1) nextParams.set("page", String(nextPage));
@@ -47,13 +64,15 @@ function ProductsContent() {
   const params = new URLSearchParams();
   if (q) params.set("q", q);
   if (selectedCategory) params.set("category_slug", selectedCategory);
+  if (selectedBrand) params.set("brand_id", selectedBrand);
+  if (inStockOnly) params.set("in_stock", "true");
   if (maxPrice) params.set("max_price", maxPrice);
   params.set("sort", sort);
   params.set("page", String(page));
   params.set("page_size", "15");
 
   const { data, isLoading, isFetching, error, refetch } = useQuery({
-    queryKey: ["products", q, selectedCategory, maxPrice, sort, page],
+    queryKey: ["products", q, selectedCategory, selectedBrand, inStockOnly, maxPrice, sort, page],
     queryFn: () => apiFetch(`/products?${params.toString()}`),
   });
 
@@ -90,7 +109,28 @@ function ProductsContent() {
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {brands.length > 0 && (
+              <select
+                value={selectedBrand}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setSelectedBrand(v);
+                  setPage(1);
+                  syncUrl({ brand: v, page: 1 });
+                }}
+                aria-label="Filter by brand"
+                className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium max-w-[170px]"
+              >
+                <option value="">All Brands</option>
+                {brands.map((b: any) => (
+                  <option key={b.id} value={String(b.id)}>
+                    {b.name} ({b.product_count})
+                  </option>
+                ))}
+              </select>
+            )}
+
             <select
               value={maxPrice}
               onChange={(e) => {
@@ -100,14 +140,30 @@ function ProductsContent() {
                 syncUrl({ maxPrice: v, page: 1 });
               }}
               aria-label="Filter by maximum price"
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium"
             >
               <option value="">Any Price</option>
+              <option value="100">Under ₹100</option>
               <option value="200">Under ₹200</option>
               <option value="500">Under ₹500</option>
               <option value="1000">Under ₹1,000</option>
               <option value="5000">Under ₹5,000</option>
             </select>
+
+            <label className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-xs font-semibold text-brand-navy cursor-pointer select-none">
+              <input
+                type="checkbox"
+                checked={inStockOnly}
+                onChange={(e) => {
+                  const v = e.target.checked;
+                  setInStockOnly(v);
+                  setPage(1);
+                  syncUrl({ inStock: v, page: 1 });
+                }}
+                className="accent-brand-primary"
+              />
+              In Stock
+            </label>
 
             <select
               value={sort}
@@ -118,12 +174,14 @@ function ProductsContent() {
                 syncUrl({ sort: v, page: 1 });
               }}
               aria-label="Sort products"
-              className="px-3.5 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium"
+              className="px-3 py-2 rounded-xl border border-slate-200 bg-slate-50 text-sm font-medium"
             >
               <option value="relevance">Relevance</option>
               <option value="price_asc">Price: Low to High</option>
               <option value="price_desc">Price: High to Low</option>
-              <option value="newest">New Arrivals</option>
+              <option value="newest">Newly Added</option>
+              <option value="popular">Popular Products</option>
+              <option value="discount">Best Offers</option>
               <option value="rating">Highest Rated</option>
             </select>
 

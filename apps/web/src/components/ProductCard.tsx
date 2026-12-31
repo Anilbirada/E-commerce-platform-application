@@ -226,12 +226,22 @@ export const ProductCard = React.memo(function ProductCard({
             </div>
             <Link
               href={`/products/${product.slug}`}
-              className="font-bold text-[14px] sm:text-[15px] leading-snug text-brand-navy hover:text-fuchsia-700 line-clamp-3 break-words mb-1.5 block focus-visible:underline"
+              className="font-bold text-[14px] sm:text-[15px] leading-snug text-brand-navy hover:text-fuchsia-700 line-clamp-2 break-words mb-1 block focus-visible:underline"
             >
               {product.name}
             </Link>
+            {product.short_description && !compact && (
+              <p className="text-[11px] text-slate-500 line-clamp-1 mb-1.5">
+                {product.short_description}
+              </p>
+            )}
 
             <div className="flex flex-wrap items-center gap-1.5">
+              {product.pack_size && (
+                <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-blue-50 text-blue-700 text-[10px] font-bold border border-blue-100">
+                  {product.pack_size}
+                </span>
+              )}
               {product.rating_count > 0 && (
                 <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold border border-emerald-100">
                   {Number(product.rating_avg).toFixed(1)} <Star className="w-2.5 h-2.5 fill-current" />
